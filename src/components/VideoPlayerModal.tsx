@@ -69,7 +69,7 @@ export function VideoPlayerModal({ door, onClose }: VideoPlayerModalProps) {
       role="dialog"
       aria-modal="true"
       aria-label={`${door.numeral}: ${door.title}`}
-      className="animate-player-in fixed inset-0 z-50 flex flex-col bg-[#020102] text-[#ece6e2]"
+      className="animate-player-in fixed inset-0 z-[2147483000] flex flex-col bg-[#020102] text-[#ece6e2]"
     >
       {/* Top Player Control Bar */}
       <div className="relative z-20 flex h-16 shrink-0 items-center justify-between gap-4 border-b border-[#3a1216]/80 bg-[#080405]/95 px-4 sm:px-6">

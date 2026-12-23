@@ -1,0 +1,304 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ExternalLink } from 'lucide-react';
+
+export const SMARTLINK_URL = 'https://araplhn.org/4/3f19f7bbec6ed8e544e00ece23258a05';
+const NATIVE_BANNER_SRC = 'https://bauval.org/21/9ce3227e81b98454e90bb6032acc4b35';
+const NATIVE_BANNER_CONTAINER_ID = 'container-9ce3227e81b98454e90bb6032acc4b35';
+
+interface BannerUnitConfig {
+  id: string;
+  key: string;
+  width: number;
+  height: number;
+  src: string;
+  label: string;
+}
+
+export const ADSTERRA_BANNERS: Record<string, BannerUnitConfig> = {
+  leaderboard: {
+    id: 'banner-728x90',
+    key: '9ed82ea9733eea459f737fcb43292080',
+    width: 728,
+    height: 90,
+    src: 'https://bauval.org/22/9ed82ea9733eea459f737fcb43292080',
+    label: '728 × 90',
+  },
+  fullBanner: {
+    id: 'banner-468x60',
+    key: 'e30e0a0bcb30fade56d9c876f7a34f9a',
+    width: 468,
+    height: 60,
+    src: 'https://bauval.org/22/e30e0a0bcb30fade56d9c876f7a34f9a',
+    label: '468 × 60',
+  },
+  mobileBanner: {
+    id: 'banner-320x50',
+    key: '837bd8d95182ffedc35df350d5f96d31',
+    width: 320,
+    height: 50,
+    src: 'https://bauval.org/22/837bd8d95182ffedc35df350d5f96d31',
+    label: '320 × 50',
+  },
+  mediumRectangle: {
+    id: 'banner-300x250',
+    key: 'd6b892575283d8d6090e9b82a8137f64',
+    width: 300,
+    height: 250,
+    src: 'https://bauval.org/22/d6b892575283d8d6090e9b82a8137f64',
+    label: '300 × 250',
+  },
+  skyscraper: {
+    id: 'banner-160x300',
+    key: '423c6283ca1400b52db7fae337bff2c4',
+    width: 160,
+    height: 300,
+    src: 'https://bauval.org/22/423c6283ca1400b52db7fae337bff2c4',
+    label: '160 × 300',
+  },
+  wideSkyscraper: {
+    id: 'banner-160x600',
+    key: 'bf0c46e3ead318a3ee2f2ac4e4b2ac1e',
+    width: 160,
+    height: 600,
+    src: 'https://bauval.org/22/bf0c46e3ead318a3ee2f2ac4e4b2ac1e',
+    label: '160 × 600',
+  },
+};
+
+/**
+ * Renders a single Adsterra iframe banner inside its own isolated srcDoc iframe.
+ * This prevents multiple banners from overwriting the shared global `window.atOptions`,
+ * guarantees each script executes exactly once in document-parse context, and avoids
+ * any interference with React rendering or video playback.
+ */
+function AdsterraBannerFrame({ unit }: { unit: BannerUnitConfig }) {
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(1);
+
+  const srcDoc = useMemo(() => {
+    return `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <style>
+      html, body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #080506;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+    </style>
+  </head>
+  <body>
+    <script>
+      atOptions = {
+        'key' : '${unit.key}',
+        'format' : 'iframe',
+        'height' : ${unit.height},
+        'width' : ${unit.width},
+        'params' : {}
+      };
+    </script>
+    <script data-cfasync="false" src="${unit.src}"></script>
+  </body>
+</html>`;
+  }, [unit.key, unit.height, unit.width, unit.src]);
+
+  useEffect(() => {
+    const el = wrapperRef.current;
+    if (!el) return;
+
+    const updateScale = () => {
+      const availableWidth = el.clientWidth;
+      if (availableWidth > 0 && availableWidth < unit.width) {
+        setScale(availableWidth / unit.width);
+      } else {
+        setScale(1);
+      }
+    };
+
+    updateScale();
+
+    if (typeof ResizeObserver !== 'undefined') {
+      const observer = new ResizeObserver(updateScale);
+      observer.observe(el);
+      return () => observer.disconnect();
+    }
+    window.addEventListener('resize', updateScale);
+    return () => window.removeEventListener('resize', updateScale);
+  }, [unit.width]);
+
+  return (
+    <div className="flex w-full flex-col items-center">
+      <div
+        ref={wrapperRef}
+        className="relative flex w-full justify-center overflow-hidden"
+        style={{ height: `${Math.round(unit.height * scale)}px` }}
+      >
+        <div
+          className="origin-top"
+          style={{
+            width: `${unit.width}px`,
+            height: `${unit.height}px`,
+            transform: scale < 1 ? `scale(${scale})` : undefined,
+          }}
+        >
+          <iframe
+            id={unit.id}
+            title={`Advertisement ${unit.label}`}
+            srcDoc={srcDoc}
+            width={unit.width}
+            height={unit.height}
+            scrolling="no"
+            frameBorder="0"
+            loading="eager"
+            referrerPolicy="no-referrer-when-downgrade"
+            className="block border-0 bg-[#080506]"
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Module-level guard guarantees the Native Banner script is injected at most once per page load,
+// even under React 19 StrictMode double-effects.
+let nativeBannerScriptInjected = false;
+
+export function AdsterraNativeBanner() {
+  const hostRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (nativeBannerScriptInjected) return;
+    const host = hostRef.current;
+    if (!host) return;
+
+    const existing = document.querySelector(`script[src="${NATIVE_BANNER_SRC}"]`);
+    if (existing) {
+      nativeBannerScriptInjected = true;
+      return;
+    }
+
+    const script = document.createElement('script');
+    script.async = true;
+    script.setAttribute('fetchpriority', 'high');
+    script.setAttribute('data-cfasync', 'false');
+    script.src = NATIVE_BANNER_SRC;
+    host.appendChild(script);
+    nativeBannerScriptInjected = true;
+  }, []);
+
+  return (
+    <div ref={hostRef} className="w-full min-h-[120px] overflow-hidden border border-[#2d1216]/70 bg-[#080506]/90 p-3 sm:p-4">
+      <div id={NATIVE_BANNER_CONTAINER_ID} className="w-full" />
+    </div>
+  );
+}
+
+export function SponsoredLinkCard({ compact = false }: { compact?: boolean }) {
+  if (compact) {
+    return (
+      <a
+        href={SMARTLINK_URL}
+        target="_blank"
+        rel="noopener noreferrer sponsored"
+        className="inline-flex min-h-[40px] items-center justify-center gap-2 whitespace-nowrap border border-[#4a181e] bg-[#110708] px-4 py-2 font-[family-name:var(--font-display)] text-xs font-semibold tracking-[0.12em] text-[#e6dbd7] transition-colors hover:border-[#b51822] hover:bg-[#1e0a0d] hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#e01b24]"
+      >
+        <span>Sponsored Link</span>
+        <ExternalLink className="h-3.5 w-3.5 text-[#c9141e]" aria-hidden="true" />
+      </a>
+    );
+  }
+
+  return (
+    <a
+      href={SMARTLINK_URL}
+      target="_blank"
+      rel="noopener noreferrer sponsored"
+      className="group flex w-full items-center justify-between gap-4 border border-[#4a161b]/80 bg-[#0d0607]/95 px-5 py-4 transition-colors duration-200 hover:border-[#b51822] hover:bg-[#16080a] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#e01b24]"
+    >
+      <div className="min-w-0 text-left">
+        <p className="text-xs tracking-[0.16em] text-[#a39491]">Sponsored Link</p>
+        <p className="mt-1 font-[family-name:var(--font-display)] text-sm font-semibold tracking-[0.08em] text-[#ece2de] group-hover:text-white">
+          Discover More Dark Experiences
+        </p>
+      </div>
+      <span className="inline-flex min-h-[40px] shrink-0 items-center gap-2 whitespace-nowrap border border-[#8f0c14] bg-[#6e090f]/80 px-4 py-2 font-[family-name:var(--font-display)] text-xs font-semibold tracking-[0.14em] text-[#fff2f2] transition-colors group-hover:bg-[#9e141c]">
+        <span>Visit</span>
+        <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+      </span>
+    </a>
+  );
+}
+
+/**
+ * Organized, non-overlapping responsive Adsterra showcase holding:
+ * - Native Banner (container-9ce3227e81b98454e90bb6032acc4b35)
+ * - Smartlink Sponsored Link placement
+ * - All 6 isolated banner sizes (728x90, 468x60, 320x50, 300x250, 160x300, 160x600)
+ * Each script executes strictly once per page load and stays completely separate from the 5 doors and video player.
+ */
+export function AdsterraSection() {
+  return (
+    <section
+      aria-label="Sponsored advertisements"
+      className="relative z-10 mx-auto mt-14 w-full max-w-[1440px] border-t border-[#2d1014]/70 px-5 pt-10 pb-8 sm:px-8 lg:px-10"
+    >
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
+        <span className="text-xs tracking-[0.18em] text-[#9b8e8a]">
+          Advertisement
+        </span>
+        <SponsoredLinkCard compact />
+      </div>
+
+      {/* Top Leaderboard Banner (728x90) */}
+      <div className="mb-8 flex justify-center border border-[#240e11]/80 bg-[#080506]/75 p-3">
+        <AdsterraBannerFrame unit={ADSTERRA_BANNERS.leaderboard} />
+      </div>
+
+      {/* Native Banner Area */}
+      <div className="mb-8">
+        <AdsterraNativeBanner />
+      </div>
+
+      {/* Responsive Multi-Size Banner Layout (All remaining 5 banner units + Smartlink card) */}
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_auto_auto]">
+        {/* Left column: 300x250 + 468x60 + 320x50 + Sponsored Link */}
+        <div className="flex min-w-0 flex-col gap-6">
+          <div className="flex flex-col items-center gap-6 border border-[#240e11]/80 bg-[#080506]/75 p-4 sm:flex-row sm:items-center sm:justify-around">
+            <div className="w-full max-w-[300px] shrink-0">
+              <AdsterraBannerFrame unit={ADSTERRA_BANNERS.mediumRectangle} />
+            </div>
+
+            <div className="flex min-w-0 flex-1 flex-col items-center justify-center gap-5 w-full">
+              <div className="w-full max-w-[468px]">
+                <AdsterraBannerFrame unit={ADSTERRA_BANNERS.fullBanner} />
+              </div>
+              <div className="w-full max-w-[320px]">
+                <AdsterraBannerFrame unit={ADSTERRA_BANNERS.mobileBanner} />
+              </div>
+            </div>
+          </div>
+
+          <SponsoredLinkCard />
+        </div>
+
+        {/* Middle column: 160x300 */}
+        <div className="mx-auto flex w-full max-w-[192px] items-center justify-center border border-[#240e11]/80 bg-[#080506]/75 p-4">
+          <AdsterraBannerFrame unit={ADSTERRA_BANNERS.skyscraper} />
+        </div>
+
+        {/* Right column: 160x600 */}
+        <div className="mx-auto flex w-full max-w-[192px] items-center justify-center border border-[#240e11]/80 bg-[#080506]/75 p-4">
+          <AdsterraBannerFrame unit={ADSTERRA_BANNERS.wideSkyscraper} />
+        </div>
+      </div>
+    </section>
+  );
+}

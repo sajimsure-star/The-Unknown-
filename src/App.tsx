@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { Volume2, VolumeX } from 'lucide-react';
 import { HauntedDoorCard } from './components/HauntedDoorCard';
 import { VideoPlayerModal } from './components/VideoPlayerModal';
+import { AdsterraSection, SponsoredLinkCard } from './components/AdsterraAds';
+import { ShareWebsiteButton } from './components/ShareWebsite';
 import { CORRIDOR_BACKDROP, HAUNTED_DOORS, type HauntedDoor } from './data/doors';
 import { horrorAudio } from './utils/horrorAudio';
 
@@ -133,6 +135,9 @@ export default function App() {
           <p className="mx-auto mt-4 max-w-xl text-lg leading-relaxed text-[#beb4af] sm:text-xl">
             Five sealed doors stand in the dark. Each hides its own terror—choose carefully before you open one.
           </p>
+          <div className="mt-6 flex flex-col items-center">
+            <ShareWebsiteButton />
+          </div>
         </section>
 
         {/* Exactly 5 Haunted Doors */}
@@ -148,11 +153,15 @@ export default function App() {
             ))}
           </div>
         </section>
+
+        {/* Dedicated Responsive Adsterra Integration Section */}
+        <AdsterraSection />
       </main>
 
       {/* Quiet Footer */}
-      <footer className="relative z-10 mx-auto w-full max-w-[1440px] border-t border-[#291013]/60 px-6 py-6 text-center text-sm tracking-[0.06em] text-[#8d827e]">
+      <footer className="relative z-10 mx-auto flex w-full max-w-[1440px] flex-col items-center justify-between gap-4 border-t border-[#291013]/60 px-6 py-6 text-center text-sm tracking-[0.06em] text-[#8d827e] sm:flex-row sm:text-left">
         <p>THE UNKNOWN — Once opened, keep your eyes on the dark.</p>
+        <SponsoredLinkCard compact />
       </footer>
 
       {/* Fullscreen Embedded Video Player Overlay */}
