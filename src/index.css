@@ -1,0 +1,198 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Cinzel", Georgia, serif;
+  --font-body: "Cormorant Garamond", Georgia, serif;
+  --color-blood: #b80f18;
+  --color-blood-bright: #e01b24;
+  --color-blood-dark: #5e0509;
+  --color-void: #040304;
+  --color-ash: #b8aea8;
+}
+
+@layer base {
+  html {
+    background-color: #040304;
+    color: #ddd6d2;
+    font-family: var(--font-body);
+    scroll-behavior: smooth;
+  }
+
+  body {
+    overflow-x: hidden;
+    background-color: #040304;
+  }
+}
+
+/* Subtle cinematic film grain */
+.horror-grain {
+  background-image:
+    radial-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 0),
+    radial-gradient(rgba(184, 15, 24, 0.025) 1px, transparent 0);
+  background-size: 3px 3px, 5px 5px;
+  background-position: 0 0, 1px 2px;
+}
+
+/* Blood-red sculpted title illumination */
+.blood-title {
+  color: #c9141e;
+  text-shadow:
+    0 2px 4px rgba(0, 0, 0, 0.95),
+    0 0 22px rgba(184, 15, 24, 0.65),
+    0 0 56px rgba(120, 4, 10, 0.45);
+}
+
+/* Drifting atmospheric fog layers (compositor-only transform & opacity) */
+@keyframes fogDriftSlow {
+  0% {
+    transform: translate3d(-6%, 0, 0) scale(1.06);
+    opacity: 0.22;
+  }
+  50% {
+    transform: translate3d(6%, -1.5%, 0) scale(1.1);
+    opacity: 0.34;
+  }
+  100% {
+    transform: translate3d(-6%, 0, 0) scale(1.06);
+    opacity: 0.22;
+  }
+}
+
+@keyframes fogDriftReverse {
+  0% {
+    transform: translate3d(5%, 0, 0) scale(1.08);
+    opacity: 0.16;
+  }
+  50% {
+    transform: translate3d(-5%, 1%, 0) scale(1.12);
+    opacity: 0.28;
+  }
+  100% {
+    transform: translate3d(5%, 0, 0) scale(1.08);
+    opacity: 0.16;
+  }
+}
+
+@keyframes crimsonPulse {
+  0%, 100% {
+    opacity: 0.48;
+  }
+  50% {
+    opacity: 0.82;
+  }
+}
+
+@keyframes lampFlicker {
+  0%, 18%, 22%, 53%, 57%, 100% {
+    opacity: 1;
+  }
+  19%, 55% {
+    opacity: 0.78;
+  }
+  20%, 54% {
+    opacity: 0.94;
+  }
+}
+
+@keyframes doorVeilOpenLeft {
+  0% {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(-102%, 0, 0);
+    opacity: 0.25;
+  }
+}
+
+@keyframes doorVeilOpenRight {
+  0% {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(102%, 0, 0);
+    opacity: 0.25;
+  }
+}
+
+@keyframes playerFadeIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.animate-fog-slow {
+  animation: fogDriftSlow 24s ease-in-out infinite;
+}
+
+.animate-fog-reverse {
+  animation: fogDriftReverse 31s ease-in-out infinite;
+}
+
+.animate-crimson-pulse {
+  animation: crimsonPulse 5.5s ease-in-out infinite;
+}
+
+.animate-lamp-flicker {
+  animation: lampFlicker 9s linear infinite;
+}
+
+.animate-veil-left {
+  animation: doorVeilOpenLeft 0.72s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-veil-right {
+  animation: doorVeilOpenRight 0.72s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-player-in {
+  animation: playerFadeIn 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* 3D door perspective stage */
+.door-perspective {
+  perspective: 1100px;
+}
+
+.door-leaf {
+  transform-origin: left center;
+  transform-style: preserve-3d;
+  transition: transform 0.65s cubic-bezier(0.16, 1, 0.3, 1), filter 0.45s ease;
+}
+
+.group:hover .door-leaf,
+.group:focus-within .door-leaf {
+  transform: rotateY(-11deg) scale(1.02);
+}
+
+.door-leaf.door-opening {
+  transform: rotateY(-62deg) scale(1.04);
+  filter: brightness(0.45);
+}
+
+/* Respect reduced motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  .animate-fog-slow,
+  .animate-fog-reverse,
+  .animate-crimson-pulse,
+  .animate-lamp-flicker,
+  .animate-veil-left,
+  .animate-veil-right,
+  .animate-player-in {
+    animation: none !important;
+  }
+
+  .door-leaf,
+  .group:hover .door-leaf,
+  .group:focus-within .door-leaf,
+  .door-leaf.door-opening {
+    transition: none !important;
+    transform: none !important;
+  }
+}

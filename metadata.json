@@ -1,0 +1,6 @@
+{
+  "name": "THE UNKNOWN",
+  "description": "Five haunted doors standing in the dark. Open any door to watch what lies behind it without leaving THE UNKNOWN.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
