@@ -166,9 +166,13 @@
   transition: transform 0.65s cubic-bezier(0.16, 1, 0.3, 1), filter 0.45s ease;
 }
 
-.group:hover .door-leaf,
-.group:focus-within .door-leaf {
+.group:hover .door-leaf:not(.door-locked),
+.group:focus-within .door-leaf:not(.door-locked) {
   transform: rotateY(-11deg) scale(1.02);
+}
+
+.door-leaf.door-locked {
+  transform: none;
 }
 
 .door-leaf.door-opening {

@@ -6,11 +6,70 @@ import { AdsterraSection, SponsoredLinkCard } from './components/AdsterraAds';
 import { ShareWebsiteButton } from './components/ShareWebsite';
 import { CORRIDOR_BACKDROP, HAUNTED_DOORS, type HauntedDoor } from './data/doors';
 import { horrorAudio } from './utils/horrorAudio';
+import {
+  DOOR_LOCKS_STORAGE_KEY,
+  getActiveLockForDoor,
+  loadActiveDoorLocks,
+  lockDoorFor24Hours,
+  pruneExpiredLocks,
+  type DoorLocksMap,
+} from './utils/doorLocks';
 
 export default function App() {
   const [activeDoor, setActiveDoor] = useState<HauntedDoor | null>(null);
   const [openingDoorId, setOpeningDoorId] = useState<number | null>(null);
   const [soundEnabled, setSoundEnabled] = useState(false);
+  const [now, setNow] = useState<number>(() => Date.now());
+  const [doorLocks, setDoorLocks] = useState<DoorLocksMap>(() => loadActiveDoorLocks(Date.now()));
+
+  const hasActiveLocks = Object.keys(doorLocks).length > 0;
+
+  // Keep locks synchronized across tabs, refreshes, and mobile tab wake-ups
+  useEffect(() => {
+    const syncLocks = () => {
+      const currentTime = Date.now();
+      setNow(currentTime);
+      setDoorLocks(loadActiveDoorLocks(currentTime));
+    };
+
+    const handleStorage = (event: StorageEvent) => {
+      if (!event.key || event.key === DOOR_LOCKS_STORAGE_KEY) {
+        syncLocks();
+      }
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        syncLocks();
+      }
+    };
+
+    window.addEventListener('storage', handleStorage);
+    window.addEventListener('focus', syncLocks);
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      window.removeEventListener('storage', handleStorage);
+      window.removeEventListener('focus', syncLocks);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, []);
+
+  // Real-time 1-second countdown ticker (runs only while at least one door is locked)
+  useEffect(() => {
+    if (!hasActiveLocks) return;
+
+    const timer = window.setInterval(() => {
+      const currentTime = Date.now();
+      setNow(currentTime);
+      setDoorLocks((prev) => {
+        const { next, changed } = pruneExpiredLocks(prev, currentTime);
+        return changed ? next : prev;
+      });
+    }, 1000);
+
+    return () => window.clearInterval(timer);
+  }, [hasActiveLocks]);
 
   // Stop ambient drone while a door's video is playing so video audio is completely unobstructed
   useEffect(() => {
@@ -41,6 +100,19 @@ export default function App() {
 
   const handleOpenDoor = useCallback(
     (door: HauntedDoor) => {
+      const currentTime = Date.now();
+      // Always re-verify against persisted timestamps before allowing entry
+      const existingLock = getActiveLockForDoor(door.id, currentTime);
+      if (existingLock) {
+        setNow(currentTime);
+        setDoorLocks(loadActiveDoorLocks(currentTime));
+        return;
+      }
+
+      const updatedLocks = lockDoorFor24Hours(door.id, currentTime);
+      setNow(currentTime);
+      setDoorLocks(updatedLocks);
+
       if (soundEnabled) {
         horrorAudio.stopAmbient();
         horrorAudio.playDoorOpenEffect();
@@ -53,6 +125,9 @@ export default function App() {
   );
 
   const handleClosePlayer = useCallback(() => {
+    const currentTime = Date.now();
+    setNow(currentTime);
+    setDoorLocks(loadActiveDoorLocks(currentTime));
     setActiveDoor(null);
     setOpeningDoorId(null);
   }, []);
@@ -143,14 +218,20 @@ export default function App() {
         {/* Exactly 5 Haunted Doors */}
         <section id="doors" aria-label="Five haunted doors" className="w-full">
           <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-5 lg:gap-5 xl:gap-6">
-            {HAUNTED_DOORS.map((door) => (
-              <HauntedDoorCard
-                key={door.id}
-                door={door}
-                isOpening={openingDoorId === door.id}
-                onOpen={handleOpenDoor}
-              />
-            ))}
+            {HAUNTED_DOORS.map((door) => {
+              const lock = doorLocks[door.id];
+              const lockedUntil = lock && lock.expiresAt > now ? lock.expiresAt : null;
+              return (
+                <HauntedDoorCard
+                  key={door.id}
+                  door={door}
+                  isOpening={openingDoorId === door.id}
+                  lockedUntil={lockedUntil}
+                  now={now}
+                  onOpen={handleOpenDoor}
+                />
+              );
+            })}
           </div>
         </section>
 
