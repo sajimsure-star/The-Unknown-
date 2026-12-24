@@ -1,14 +1,21 @@
-export type VideoKind = 'mp4' | 'youtube';
+export type VideoKind = 'mp4' | 'webm' | 'youtube';
+
+export interface VideoSourceOption {
+  src: string;
+  type: string;
+}
 
 export interface HauntedDoor {
   id: number;
   numeral: string;
   title: string;
+  videoTitle?: string;
   whisper: string;
   image: string;
   imageAlt: string;
   videoKind: VideoKind;
   videoUrl: string;
+  videoSources?: VideoSourceOption[];
   fallbackEmbedUrl?: string;
   accentGlow: string;
   flickerDelay: string;
@@ -61,12 +68,28 @@ export const HAUNTED_DOORS: HauntedDoor[] = [
     id: 4,
     numeral: 'Door IV',
     title: 'The Cold Morgue',
+    videoTitle: 'Nosferatu (1922)',
     whisper: 'Handprints frozen to the steel.',
     image: '/src/assets/images/door_four_morgue_1798059538237.jpg',
     imageAlt: 'Frosted stainless steel mortuary vault door covered in dark condensation and smeared handprints',
-    videoKind: 'youtube',
-    // Assigned URL: https://youtu.be/Q2qYgTHpUPE?si=RmkD5OV7xiJWm-O0
-    videoUrl: 'https://www.youtube.com/embed/Q2qYgTHpUPE?autoplay=1&rel=0&playsinline=1&modestbranding=1',
+    videoKind: 'webm',
+    // Verified live Wikimedia Commons transcoded stream for https://commons.wikimedia.org/wiki/File:Nosferatu_(1922).webm
+    // Note: Wikimedia's actual hash path is /7/78/ (the /9/97/ path returned HTTP 404).
+    videoUrl: 'https://upload.wikimedia.org/wikipedia/commons/transcoded/7/78/Nosferatu_%281922%29.webm/Nosferatu_%281922%29.webm.720p.vp9.webm',
+    videoSources: [
+      {
+        src: 'https://upload.wikimedia.org/wikipedia/commons/transcoded/7/78/Nosferatu_%281922%29.webm/Nosferatu_%281922%29.webm.720p.vp9.webm',
+        type: 'video/webm; codecs="vp9, opus"',
+      },
+      {
+        src: 'https://upload.wikimedia.org/wikipedia/commons/transcoded/7/78/Nosferatu_%281922%29.webm/Nosferatu_%281922%29.webm.480p.vp9.webm',
+        type: 'video/webm; codecs="vp9, opus"',
+      },
+      {
+        src: 'https://upload.wikimedia.org/wikipedia/commons/transcoded/7/78/Nosferatu_%281922%29.webm/Nosferatu_%281922%29.webm.360p.mpeg4.mov',
+        type: 'video/quicktime',
+      },
+    ],
     accentGlow: 'rgba(148, 22, 32, 0.44)',
     flickerDelay: '0.9s',
   },
