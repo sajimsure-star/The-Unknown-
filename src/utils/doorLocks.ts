@@ -1,27 +1,36 @@
 /**
- * Independent 24-hour per-door restriction manager for THE UNKNOWN.
- * Persists a unique visitor identifier and per-door opening/expiry timestamps
- * in both localStorage and a long-lived cookie so locks survive page refreshes,
- * browser restarts, and tab reopens while automatically unlocking after 24 hours.
+ * Global one-door-per-24-hours restriction manager for THE UNKNOWN.
+ * Once a visitor enters any single door, ALL doors are locked for that visitor
+ * for 24 hours from the entry timestamp. Persists in both localStorage and a
+ * long-lived cookie so refreshing or reopening the website never resets the timer.
  */
 
 export const DOOR_LOCK_DURATION_MS = 24 * 60 * 60 * 1000; // 24 hours in ms
 export const VISITOR_ID_KEY = 'the_unknown_visitor_id';
-export const DOOR_LOCKS_STORAGE_KEY = 'the_unknown_door_locks_v1';
-const DOOR_LOCKS_COOKIE_KEY = 'the_unknown_door_locks';
+export const GLOBAL_LOCK_STORAGE_KEY = 'the_unknown_global_lock_v1';
+const GLOBAL_LOCK_COOKIE_KEY = 'the_unknown_glock';
+const LEGACY_LOCKS_STORAGE_KEY = 'the_unknown_door_locks_v1';
+const LEGACY_LOCKS_COOKIE_KEY = 'the_unknown_door_locks';
 const VISITOR_COOKIE_KEY = 'the_unknown_vid';
 const ONE_YEAR_SECONDS = 365 * 24 * 60 * 60;
 
-export interface DoorLockRecord {
+export const LOCK_MESSAGE =
+  'You have already entered one door. Come back after your 24-hour waiting period.';
+
+export interface GlobalDoorLock {
+  doorId: number;
   openedAt: number;
   expiresAt: number;
 }
 
-export type DoorLocksMap = Record<number, DoorLockRecord>;
-
-interface StoredPayload {
+interface StoredGlobalPayload {
   visitorId: string;
-  locks: DoorLocksMap;
+  lock: GlobalDoorLock | null;
+}
+
+interface LegacyLocksPayload {
+  visitorId?: string;
+  locks?: Record<string, { openedAt?: number; expiresAt?: number }>;
 }
 
 function readCookie(name: string): string | null {
@@ -50,6 +59,15 @@ function writeCookie(name: string, value: string, maxAgeSeconds: number): void {
   }
 }
 
+function deleteCookie(name: string): void {
+  if (typeof document === 'undefined') return;
+  try {
+    document.cookie = `${encodeURIComponent(name)}=; path=/; max-age=0; SameSite=Lax`;
+  } catch {
+    // Ignore
+  }
+}
+
 function safeLocalGet(key: string): string | null {
   try {
     return typeof window !== 'undefined' ? window.localStorage.getItem(key) : null;
@@ -64,7 +82,17 @@ function safeLocalSet(key: string, value: string): void {
       window.localStorage.setItem(key, value);
     }
   } catch {
-    // Ignore quota or privacy-mode storage errors
+    // Ignore quota or privacy-mode errors
+  }
+}
+
+function safeLocalRemove(key: string): void {
+  try {
+    if (typeof window !== 'undefined') {
+      window.localStorage.removeItem(key);
+    }
+  } catch {
+    // Ignore
   }
 }
 
@@ -92,139 +120,128 @@ export function getOrCreateVisitorId(): string {
   return nextId;
 }
 
-function sanitizeLocks(raw: unknown, now: number): DoorLocksMap {
-  const clean: DoorLocksMap = {};
-  if (!raw || typeof raw !== 'object') return clean;
+function sanitizeGlobalLock(raw: unknown, now: number): GlobalDoorLock | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const candidate = raw as Partial<GlobalDoorLock>;
+  const doorId = Number(candidate.doorId);
+  const openedAt = Number(candidate.openedAt);
+  const expiresAt = Number(candidate.expiresAt);
 
-  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
-    const doorId = Number(key);
-    if (!Number.isInteger(doorId) || doorId <= 0 || !value || typeof value !== 'object') {
-      continue;
-    }
+  if (!Number.isInteger(doorId) || doorId <= 0) return null;
+  if (!Number.isFinite(openedAt) || !Number.isFinite(expiresAt)) return null;
+  if (expiresAt <= openedAt) return null;
 
-    const record = value as Partial<DoorLockRecord>;
-    const openedAt = Number(record.openedAt);
-    const expiresAt = Number(record.expiresAt);
+  // Enforce true 24-hour cap relative to opening time
+  const normalizedExpiry = Math.min(expiresAt, openedAt + DOOR_LOCK_DURATION_MS);
+  if (normalizedExpiry <= now) return null;
 
-    if (!Number.isFinite(openedAt) || !Number.isFinite(expiresAt)) continue;
-    if (expiresAt <= openedAt) continue;
-
-    // Enforce the true 24-hour cap relative to opening time (prevents corrupted/far-future locks)
-    const normalizedExpiry = Math.min(expiresAt, openedAt + DOOR_LOCK_DURATION_MS);
-
-    if (normalizedExpiry > now) {
-      clean[doorId] = {
-        openedAt,
-        expiresAt: normalizedExpiry,
-      };
-    }
-  }
-
-  return clean;
+  return {
+    doorId,
+    openedAt,
+    expiresAt: normalizedExpiry,
+  };
 }
 
-function parseStoredPayload(raw: string | null): StoredPayload | null {
+function parseGlobalPayload(raw: string | null): GlobalDoorLock | null {
   if (!raw) return null;
   try {
-    const parsed = JSON.parse(raw) as Partial<StoredPayload>;
+    const parsed = JSON.parse(raw) as Partial<StoredGlobalPayload>;
     if (!parsed || typeof parsed !== 'object') return null;
-    if (typeof parsed.visitorId === 'string' && parsed.locks && typeof parsed.locks === 'object') {
-      return {
-        visitorId: parsed.visitorId,
-        locks: parsed.locks,
-      };
-    }
+    return parsed.lock ?? null;
   } catch {
     return null;
   }
-  return null;
 }
 
-function persistPayload(visitorId: string, locks: DoorLocksMap): void {
-  const serialized = JSON.stringify({ visitorId, locks });
-  safeLocalSet(DOOR_LOCKS_STORAGE_KEY, serialized);
-  writeCookie(DOOR_LOCKS_COOKIE_KEY, serialized, ONE_YEAR_SECONDS);
+function extractLatestLegacyLock(raw: string | null, now: number): GlobalDoorLock | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as LegacyLocksPayload;
+    if (!parsed?.locks || typeof parsed.locks !== 'object') return null;
+
+    let latest: GlobalDoorLock | null = null;
+    for (const [idStr, record] of Object.entries(parsed.locks)) {
+      const sanitized = sanitizeGlobalLock(
+        { doorId: Number(idStr), openedAt: record?.openedAt, expiresAt: record?.expiresAt },
+        now,
+      );
+      if (sanitized && (!latest || sanitized.expiresAt > latest.expiresAt)) {
+        latest = sanitized;
+      }
+    }
+    return latest;
+  } catch {
+    return null;
+  }
+}
+
+function persistGlobalLock(visitorId: string, lock: GlobalDoorLock | null): void {
+  if (!lock) {
+    safeLocalRemove(GLOBAL_LOCK_STORAGE_KEY);
+    deleteCookie(GLOBAL_LOCK_COOKIE_KEY);
+    return;
+  }
+  const serialized = JSON.stringify({ visitorId, lock });
+  safeLocalSet(GLOBAL_LOCK_STORAGE_KEY, serialized);
+  writeCookie(GLOBAL_LOCK_COOKIE_KEY, serialized, ONE_YEAR_SECONDS);
 }
 
 /**
- * Loads active (unexpired) per-door locks, merging localStorage and cookie backups.
- * Keeps whichever valid active lock expires latest so clearing only one store doesn't
- * accidentally erase an active restriction.
+ * Loads the active global 24-hour lock across localStorage, cookie backup, and any
+ * active legacy per-door lock (keeping the latest valid expiry).
  */
-export function loadActiveDoorLocks(now: number = Date.now()): DoorLocksMap {
+export function loadActiveGlobalLock(now: number = Date.now()): GlobalDoorLock | null {
   const visitorId = getOrCreateVisitorId();
-  const storagePayload = parseStoredPayload(safeLocalGet(DOOR_LOCKS_STORAGE_KEY));
-  const cookiePayload = parseStoredPayload(readCookie(DOOR_LOCKS_COOKIE_KEY));
 
-  const storageLocks = sanitizeLocks(storagePayload?.locks, now);
-  const cookieLocks = sanitizeLocks(cookiePayload?.locks, now);
+  const candidates: Array<GlobalDoorLock | null> = [
+    sanitizeGlobalLock(parseGlobalPayload(safeLocalGet(GLOBAL_LOCK_STORAGE_KEY)), now),
+    sanitizeGlobalLock(parseGlobalPayload(readCookie(GLOBAL_LOCK_COOKIE_KEY)), now),
+    extractLatestLegacyLock(safeLocalGet(LEGACY_LOCKS_STORAGE_KEY), now),
+    extractLatestLegacyLock(readCookie(LEGACY_LOCKS_COOKIE_KEY), now),
+  ];
 
-  const merged: DoorLocksMap = { ...storageLocks };
-  for (const [idStr, record] of Object.entries(cookieLocks)) {
-    const id = Number(idStr);
-    if (!merged[id] || record.expiresAt > merged[id].expiresAt) {
-      merged[id] = record;
+  let active: GlobalDoorLock | null = null;
+  for (const candidate of candidates) {
+    if (candidate && (!active || candidate.expiresAt > active.expiresAt)) {
+      active = candidate;
     }
   }
 
-  persistPayload(visitorId, merged);
-  return merged;
+  // Clean up legacy stores once migrated or expired
+  if (safeLocalGet(LEGACY_LOCKS_STORAGE_KEY)) safeLocalRemove(LEGACY_LOCKS_STORAGE_KEY);
+  if (readCookie(LEGACY_LOCKS_COOKIE_KEY)) deleteCookie(LEGACY_LOCKS_COOKIE_KEY);
+
+  persistGlobalLock(visitorId, active);
+  return active;
 }
 
 /**
- * Checks whether a specific door is currently locked.
+ * Locks ALL doors for the next 24 hours starting from the exact entry timestamp.
  */
-export function getActiveLockForDoor(doorId: number, now: number = Date.now()): DoorLockRecord | null {
-  const active = loadActiveDoorLocks(now);
-  const lock = active[doorId];
-  if (!lock || lock.expiresAt <= now) return null;
+export function lockAllDoorsFor24Hours(doorId: number, now: number = Date.now()): GlobalDoorLock {
+  const visitorId = getOrCreateVisitorId();
+  const lock: GlobalDoorLock = {
+    doorId,
+    openedAt: now,
+    expiresAt: now + DOOR_LOCK_DURATION_MS,
+  };
+  persistGlobalLock(visitorId, lock);
   return lock;
 }
 
 /**
- * Locks a single specific door for exactly 24 hours without affecting any other door.
+ * Clears the persisted lock when its 24-hour waiting period has expired.
  */
-export function lockDoorFor24Hours(doorId: number, now: number = Date.now()): DoorLocksMap {
+export function clearGlobalLockIfExpired(
+  lock: GlobalDoorLock | null,
+  now: number = Date.now(),
+): GlobalDoorLock | null {
+  if (!lock) return null;
+  if (lock.expiresAt > now) return lock;
+
   const visitorId = getOrCreateVisitorId();
-  const current = loadActiveDoorLocks(now);
-
-  const updated: DoorLocksMap = {
-    ...current,
-    [doorId]: {
-      openedAt: now,
-      expiresAt: now + DOOR_LOCK_DURATION_MS,
-    },
-  };
-
-  persistPayload(visitorId, updated);
-  return updated;
-}
-
-/**
- * Removes any locks whose 24-hour expiry has passed and persists the cleaned map.
- */
-export function pruneExpiredLocks(locks: DoorLocksMap, now: number = Date.now()): {
-  next: DoorLocksMap;
-  changed: boolean;
-} {
-  let changed = false;
-  const next: DoorLocksMap = {};
-
-  for (const [idStr, record] of Object.entries(locks)) {
-    const id = Number(idStr);
-    if (record && record.expiresAt > now) {
-      next[id] = record;
-    } else {
-      changed = true;
-    }
-  }
-
-  if (changed) {
-    const visitorId = getOrCreateVisitorId();
-    persistPayload(visitorId, next);
-  }
-
-  return { next, changed };
+  persistGlobalLock(visitorId, null);
+  return null;
 }
 
 /**

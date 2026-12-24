@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Volume2, VolumeX } from 'lucide-react';
+import { Lock, Volume2, VolumeX } from 'lucide-react';
 import { HauntedDoorCard } from './components/HauntedDoorCard';
 import { VideoPlayerModal } from './components/VideoPlayerModal';
 import { AdsterraSection, SponsoredLinkCard } from './components/AdsterraAds';
@@ -7,12 +7,13 @@ import { ShareWebsiteButton } from './components/ShareWebsite';
 import { CORRIDOR_BACKDROP, HAUNTED_DOORS, type HauntedDoor } from './data/doors';
 import { horrorAudio } from './utils/horrorAudio';
 import {
-  DOOR_LOCKS_STORAGE_KEY,
-  getActiveLockForDoor,
-  loadActiveDoorLocks,
-  lockDoorFor24Hours,
-  pruneExpiredLocks,
-  type DoorLocksMap,
+  clearGlobalLockIfExpired,
+  formatCountdown,
+  GLOBAL_LOCK_STORAGE_KEY,
+  loadActiveGlobalLock,
+  LOCK_MESSAGE,
+  lockAllDoorsFor24Hours,
+  type GlobalDoorLock,
 } from './utils/doorLocks';
 
 export default function App() {
@@ -20,56 +21,56 @@ export default function App() {
   const [openingDoorId, setOpeningDoorId] = useState<number | null>(null);
   const [soundEnabled, setSoundEnabled] = useState(false);
   const [now, setNow] = useState<number>(() => Date.now());
-  const [doorLocks, setDoorLocks] = useState<DoorLocksMap>(() => loadActiveDoorLocks(Date.now()));
+  const [globalLock, setGlobalLock] = useState<GlobalDoorLock | null>(() =>
+    loadActiveGlobalLock(Date.now()),
+  );
 
-  const hasActiveLocks = Object.keys(doorLocks).length > 0;
+  const isGlobalLocked = globalLock !== null && globalLock.expiresAt > now;
+  const globalRemainingMs = isGlobalLocked && globalLock ? globalLock.expiresAt - now : 0;
 
-  // Keep locks synchronized across tabs, refreshes, and mobile tab wake-ups
+  // Keep global lock synchronized across tabs, refreshes, and mobile tab wake-ups
   useEffect(() => {
-    const syncLocks = () => {
+    const syncLock = () => {
       const currentTime = Date.now();
       setNow(currentTime);
-      setDoorLocks(loadActiveDoorLocks(currentTime));
+      setGlobalLock(loadActiveGlobalLock(currentTime));
     };
 
     const handleStorage = (event: StorageEvent) => {
-      if (!event.key || event.key === DOOR_LOCKS_STORAGE_KEY) {
-        syncLocks();
+      if (!event.key || event.key === GLOBAL_LOCK_STORAGE_KEY) {
+        syncLock();
       }
     };
 
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
-        syncLocks();
+        syncLock();
       }
     };
 
     window.addEventListener('storage', handleStorage);
-    window.addEventListener('focus', syncLocks);
+    window.addEventListener('focus', syncLock);
     document.addEventListener('visibilitychange', handleVisibility);
 
     return () => {
       window.removeEventListener('storage', handleStorage);
-      window.removeEventListener('focus', syncLocks);
+      window.removeEventListener('focus', syncLock);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, []);
 
-  // Real-time 1-second countdown ticker (runs only while at least one door is locked)
+  // Real-time 1-second countdown ticker (runs only while the 24-hour waiting period is active)
   useEffect(() => {
-    if (!hasActiveLocks) return;
+    if (!globalLock) return;
 
     const timer = window.setInterval(() => {
       const currentTime = Date.now();
       setNow(currentTime);
-      setDoorLocks((prev) => {
-        const { next, changed } = pruneExpiredLocks(prev, currentTime);
-        return changed ? next : prev;
-      });
+      setGlobalLock((prev) => clearGlobalLockIfExpired(prev, currentTime));
     }, 1000);
 
     return () => window.clearInterval(timer);
-  }, [hasActiveLocks]);
+  }, [globalLock]);
 
   // Stop ambient drone while a door's video is playing so video audio is completely unobstructed
   useEffect(() => {
@@ -101,17 +102,17 @@ export default function App() {
   const handleOpenDoor = useCallback(
     (door: HauntedDoor) => {
       const currentTime = Date.now();
-      // Always re-verify against persisted timestamps before allowing entry
-      const existingLock = getActiveLockForDoor(door.id, currentTime);
+      // Re-verify persisted global 24-hour lock before allowing entry to any door
+      const existingLock = loadActiveGlobalLock(currentTime);
       if (existingLock) {
         setNow(currentTime);
-        setDoorLocks(loadActiveDoorLocks(currentTime));
+        setGlobalLock(existingLock);
         return;
       }
 
-      const updatedLocks = lockDoorFor24Hours(door.id, currentTime);
+      const nextLock = lockAllDoorsFor24Hours(door.id, currentTime);
       setNow(currentTime);
-      setDoorLocks(updatedLocks);
+      setGlobalLock(nextLock);
 
       if (soundEnabled) {
         horrorAudio.stopAmbient();
@@ -127,7 +128,7 @@ export default function App() {
   const handleClosePlayer = useCallback(() => {
     const currentTime = Date.now();
     setNow(currentTime);
-    setDoorLocks(loadActiveDoorLocks(currentTime));
+    setGlobalLock(loadActiveGlobalLock(currentTime));
     setActiveDoor(null);
     setOpeningDoorId(null);
   }, []);
@@ -217,21 +218,33 @@ export default function App() {
 
         {/* Exactly 5 Haunted Doors */}
         <section id="doors" aria-label="Five haunted doors" className="w-full">
+          {isGlobalLocked && globalLock && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="mx-auto mb-8 flex max-w-2xl flex-col items-center gap-2 border border-[#731820]/85 bg-[#120608]/92 px-5 py-4 text-center shadow-[0_12px_36px_rgba(0,0,0,0.75)] sm:flex-row sm:justify-between sm:text-left"
+            >
+              <div className="flex items-center gap-3">
+                <Lock className="h-5 w-5 shrink-0 text-[#e01b24]" aria-hidden="true" />
+                <p className="text-[15px] leading-snug text-[#e8ded9]">{LOCK_MESSAGE}</p>
+              </div>
+              <span className="font-[family-name:var(--font-display)] text-lg font-bold tracking-[0.12em] text-[#ff4d57] tabular-nums whitespace-nowrap shrink-0">
+                {formatCountdown(globalRemainingMs)}
+              </span>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-5 lg:gap-5 xl:gap-6">
-            {HAUNTED_DOORS.map((door) => {
-              const lock = doorLocks[door.id];
-              const lockedUntil = lock && lock.expiresAt > now ? lock.expiresAt : null;
-              return (
-                <HauntedDoorCard
-                  key={door.id}
-                  door={door}
-                  isOpening={openingDoorId === door.id}
-                  lockedUntil={lockedUntil}
-                  now={now}
-                  onOpen={handleOpenDoor}
-                />
-              );
-            })}
+            {HAUNTED_DOORS.map((door) => (
+              <HauntedDoorCard
+                key={door.id}
+                door={door}
+                isOpening={openingDoorId === door.id}
+                lockedUntil={isGlobalLocked && globalLock ? globalLock.expiresAt : null}
+                now={now}
+                onOpen={handleOpenDoor}
+              />
+            ))}
           </div>
         </section>
 

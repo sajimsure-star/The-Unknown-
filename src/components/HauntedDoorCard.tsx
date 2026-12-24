@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { DoorOpen, Lock } from 'lucide-react';
 import type { HauntedDoor } from '../data/doors';
-import { formatCountdown } from '../utils/doorLocks';
+import { formatCountdown, LOCK_MESSAGE } from '../utils/doorLocks';
 
 interface HauntedDoorCardProps {
   door: HauntedDoor;
@@ -47,7 +47,7 @@ export function HauntedDoorCard({ door, isOpening, lockedUntil, now, onOpen }: H
           aria-disabled={isLocked}
           aria-label={
             isLocked
-              ? `${door.numeral}: ${door.title} is locked. This door will be available again in ${countdownText}.`
+              ? `${door.numeral}: ${door.title} is locked. ${LOCK_MESSAGE} Remaining time: ${countdownText}.`
               : `Open ${door.numeral}: ${door.title}`
           }
           className={`door-perspective relative block w-full aspect-[3/4] overflow-hidden bg-[#030203] text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[#e01b24] focus-visible:ring-inset ${
@@ -143,12 +143,13 @@ export function HauntedDoorCard({ door, isOpening, lockedUntil, now, onOpen }: H
                 LOCKED
               </span>
 
-              <p className="mt-2.5 max-w-[190px] text-[13px] leading-snug text-[#d4cac6]">
-                This door will be available again in{' '}
-                <span className="block mt-1 font-[family-name:var(--font-display)] text-base font-bold tracking-[0.1em] text-[#ff4d57] tabular-nums">
-                  {countdownText}
-                </span>
+              <p className="mt-2.5 max-w-[210px] text-[12.5px] leading-snug text-[#d4cac6]">
+                {LOCK_MESSAGE}
               </p>
+
+              <span className="mt-2 font-[family-name:var(--font-display)] text-base font-bold tracking-[0.12em] text-[#ff4d57] tabular-nums">
+                {countdownText}
+              </span>
             </div>
           )}
 
@@ -167,9 +168,7 @@ export function HauntedDoorCard({ door, isOpening, lockedUntil, now, onOpen }: H
               {door.title}
             </h2>
             <p className="mt-1 text-[14px] leading-snug italic text-[#a89f9b]">
-              {isLocked
-                ? `This door will be available again in ${countdownText}.`
-                : door.whisper}
+              {isLocked ? LOCK_MESSAGE : door.whisper}
             </p>
           </div>
 
