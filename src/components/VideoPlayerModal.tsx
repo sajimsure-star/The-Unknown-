@@ -120,6 +120,8 @@ export function VideoPlayerModal({ door, onClose }: VideoPlayerModalProps) {
             src={door.videoUrl}
             poster={door.image}
             controls
+            controlsList="nodownload"
+            disablePictureInPicture
             autoPlay
             playsInline
             preload="auto"

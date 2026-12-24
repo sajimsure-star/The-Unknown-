@@ -4,6 +4,7 @@ import { HauntedDoorCard } from './components/HauntedDoorCard';
 import { VideoPlayerModal } from './components/VideoPlayerModal';
 import { AdsterraSection, SponsoredLinkCard } from './components/AdsterraAds';
 import { ShareWebsiteButton } from './components/ShareWebsite';
+import { ContentProtection } from './components/ContentProtection';
 import { CORRIDOR_BACKDROP, HAUNTED_DOORS, type HauntedDoor } from './data/doors';
 import { horrorAudio } from './utils/horrorAudio';
 import {
@@ -260,6 +261,9 @@ export default function App() {
 
       {/* Fullscreen Embedded Video Player Overlay */}
       {activeDoor && <VideoPlayerModal door={activeDoor} onClose={handleClosePlayer} />}
+
+      {/* Client-Side Copy & Visibility Privacy Protection */}
+      <ContentProtection />
     </div>
   );
 }
