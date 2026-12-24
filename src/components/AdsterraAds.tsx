@@ -2,6 +2,8 @@ import { memo, useEffect, useRef, useState } from 'react';
 import { ExternalLink } from 'lucide-react';
 
 export const SMARTLINK_URL = 'https://araplhn.org/4/3f19f7bbec6ed8e544e00ece23258a05';
+export const REFERRAL_URL = 'https://beta.publishers.adsterra.com/referral/PTWCTKeyXZ';
+const REFERRAL_BANNER_SRC = 'https://landings-cdn.adsterratech.com/referralBanners/gif/120x150_adsterra_reff.gif';
 const NATIVE_BANNER_SRC = 'https://bauval.org/21/9ce3227e81b98454e90bb6032acc4b35';
 const NATIVE_BANNER_CONTAINER_ID = 'container-9ce3227e81b98454e90bb6032acc4b35';
 
@@ -277,6 +279,49 @@ export const SponsoredLinkCard = memo(function SponsoredLinkCard({ compact = fal
   );
 });
 
+export const AdsterraReferralBanner = memo(function AdsterraReferralBanner() {
+  const [imageFailed, setImageFailed] = useState(false);
+
+  return (
+    <a
+      href={REFERRAL_URL}
+      target="_blank"
+      rel="noopener sponsored"
+      referrerPolicy="no-referrer-when-downgrade"
+      aria-label="Join Adsterra referral program (opens in a new tab)"
+      className="group inline-flex flex-col items-center gap-2.5 border border-[#4a161b]/80 bg-[#0d0607]/95 p-3 transition-colors duration-200 hover:border-[#b51822] hover:bg-[#16080a] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#e01b24]"
+    >
+      <div className="relative h-[150px] w-[120px] overflow-hidden bg-[#080506]">
+        {imageFailed ? (
+          <div className="flex h-full w-full flex-col items-center justify-center border border-[#5e171d] bg-gradient-to-b from-[#1a0709] via-[#0d0506] to-[#080405] px-2 text-center">
+            <span className="font-[family-name:var(--font-display)] text-xs font-bold tracking-[0.1em] text-[#e01b24]">
+              ADSTERRA
+            </span>
+            <span className="mt-2 text-xs leading-snug text-[#ded3cf]">
+              Join the Publisher Network
+            </span>
+          </div>
+        ) : (
+          <img
+            src={REFERRAL_BANNER_SRC}
+            alt="Join Adsterra"
+            width={120}
+            height={150}
+            loading="lazy"
+            referrerPolicy="no-referrer"
+            onError={() => setImageFailed(true)}
+            className="block h-[150px] w-[120px] object-contain"
+          />
+        )}
+      </div>
+      <span className="inline-flex items-center gap-1.5 whitespace-nowrap font-[family-name:var(--font-display)] text-[11px] font-semibold tracking-[0.12em] text-[#e6dbd7] transition-colors group-hover:text-white">
+        <span>Join Adsterra</span>
+        <ExternalLink className="h-3 w-3 text-[#c9141e]" aria-hidden="true" />
+      </span>
+    </a>
+  );
+});
+
 /**
  * Organized, memoized, non-overlapping responsive Adsterra showcase holding:
  * - Native Banner (container-9ce3227e81b98454e90bb6032acc4b35)
@@ -328,7 +373,14 @@ export const AdsterraSection = memo(function AdsterraSection() {
             </div>
           </div>
 
-          <SponsoredLinkCard />
+          <div className="flex flex-col items-center gap-6 sm:flex-row sm:items-stretch">
+            <div className="flex flex-1 min-w-0">
+              <SponsoredLinkCard />
+            </div>
+            <div className="flex shrink-0 justify-center">
+              <AdsterraReferralBanner />
+            </div>
+          </div>
         </div>
 
         {/* Side skyscraper pair: side-by-side on mobile/tablet/desktop for balanced height */}
