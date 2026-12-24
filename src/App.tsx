@@ -58,7 +58,7 @@ export default function App() {
   }, []);
 
   return (
-    <div className="relative flex min-h-screen flex-col overflow-x-hidden bg-[#040304] text-[#ddd6d2]">
+    <div className="relative flex min-h-screen flex-col overflow-x-clip bg-[#040304] text-[#ddd6d2]">
       {/* Fixed Haunted Stone Corridor Backdrop */}
       <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
         <img

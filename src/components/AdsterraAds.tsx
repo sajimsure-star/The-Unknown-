@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { ExternalLink } from 'lucide-react';
 
 export const SMARTLINK_URL = 'https://araplhn.org/4/3f19f7bbec6ed8e544e00ece23258a05';
@@ -65,30 +65,21 @@ export const ADSTERRA_BANNERS: Record<string, BannerUnitConfig> = {
   },
 };
 
-/**
- * Renders a single Adsterra iframe banner inside its own isolated srcDoc iframe.
- * This prevents multiple banners from overwriting the shared global `window.atOptions`,
- * guarantees each script executes exactly once in document-parse context, and avoids
- * any interference with React rendering or video playback.
- */
-function AdsterraBannerFrame({ unit }: { unit: BannerUnitConfig }) {
-  const wrapperRef = useRef<HTMLDivElement>(null);
-  const [scale, setScale] = useState(1);
-
-  const srcDoc = useMemo(() => {
-    return `<!doctype html>
+function buildBannerDocument(unit: BannerUnitConfig): string {
+  return `<!doctype html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="referrer" content="no-referrer-when-downgrade" />
     <style>
       html, body {
         margin: 0;
         padding: 0;
-        width: 100%;
-        height: 100%;
+        width: ${unit.width}px;
+        height: ${unit.height}px;
         overflow: hidden;
-        background: #080506;
+        background: transparent;
         display: flex;
         align-items: center;
         justify-content: center;
@@ -108,7 +99,47 @@ function AdsterraBannerFrame({ unit }: { unit: BannerUnitConfig }) {
     <script data-cfasync="false" src="${unit.src}"></script>
   </body>
 </html>`;
-  }, [unit.key, unit.height, unit.width, unit.src]);
+}
+
+// Tracks banner keys already initialized in this page session to avoid duplicate execution.
+const initializedBanners = new Set<string>();
+
+/**
+ * Renders a single Adsterra banner inside its own isolated same-origin iframe.
+ * Using document.open/write/close on an about:blank iframe preserves the parent origin
+ * and referrer (unlike about:srcdoc), gives each banner its own isolated `atOptions`,
+ * allows Adsterra's synchronous `document.write()` calls to work cleanly inside React,
+ * and ensures each unit executes strictly once without interfering with the rest of the site.
+ */
+const AdsterraBannerFrame = memo(function AdsterraBannerFrame({ unit }: { unit: BannerUnitConfig }) {
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const iframeRef = useRef<HTMLIFrameElement>(null);
+  const [scale, setScale] = useState(1);
+
+  useEffect(() => {
+    const iframe = iframeRef.current;
+    if (!iframe) return;
+    if (iframe.dataset.adsterraLoaded === 'true') return;
+
+    const html = buildBannerDocument(unit);
+    try {
+      const doc = iframe.contentDocument || iframe.contentWindow?.document;
+      if (doc) {
+        doc.open();
+        doc.write(html);
+        doc.close();
+        iframe.dataset.adsterraLoaded = 'true';
+        initializedBanners.add(unit.key);
+        return;
+      }
+    } catch {
+      // Fall back to srcDoc only if contentDocument access is restricted
+    }
+
+    iframe.srcdoc = html;
+    iframe.dataset.adsterraLoaded = 'true';
+    initializedBanners.add(unit.key);
+  }, [unit]);
 
   useEffect(() => {
     const el = wrapperRef.current;
@@ -150,28 +181,26 @@ function AdsterraBannerFrame({ unit }: { unit: BannerUnitConfig }) {
           }}
         >
           <iframe
+            ref={iframeRef}
             id={unit.id}
             title={`Advertisement ${unit.label}`}
-            srcDoc={srcDoc}
+            data-adsterra-banner={unit.key}
             width={unit.width}
             height={unit.height}
-            scrolling="no"
-            frameBorder="0"
             loading="eager"
             referrerPolicy="no-referrer-when-downgrade"
-            className="block border-0 bg-[#080506]"
+            className="block border-0 bg-transparent overflow-hidden"
           />
         </div>
       </div>
     </div>
   );
-}
+});
 
-// Module-level guard guarantees the Native Banner script is injected at most once per page load,
-// even under React 19 StrictMode double-effects.
+// Module-level guard guarantees the Native Banner script is injected strictly once per page load.
 let nativeBannerScriptInjected = false;
 
-export function AdsterraNativeBanner() {
+export const AdsterraNativeBanner = memo(function AdsterraNativeBanner() {
   const hostRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -189,25 +218,35 @@ export function AdsterraNativeBanner() {
     script.async = true;
     script.setAttribute('fetchpriority', 'high');
     script.setAttribute('data-cfasync', 'false');
+    script.setAttribute('data-adsterra-unit', 'native-banner');
+    script.referrerPolicy = 'no-referrer-when-downgrade';
     script.src = NATIVE_BANNER_SRC;
+    script.onerror = () => {
+      // Keep error silent in UI; never show fake ads when network blocks or fails to fill
+    };
     host.appendChild(script);
     nativeBannerScriptInjected = true;
   }, []);
 
   return (
-    <div ref={hostRef} className="w-full min-h-[120px] overflow-hidden border border-[#2d1216]/70 bg-[#080506]/90 p-3 sm:p-4">
+    <div
+      ref={hostRef}
+      data-adsterra-slot="native-banner"
+      className="w-full min-h-0 overflow-hidden empty:hidden"
+    >
       <div id={NATIVE_BANNER_CONTAINER_ID} className="w-full" />
     </div>
   );
-}
+});
 
-export function SponsoredLinkCard({ compact = false }: { compact?: boolean }) {
+export const SponsoredLinkCard = memo(function SponsoredLinkCard({ compact = false }: { compact?: boolean }) {
   if (compact) {
     return (
       <a
         href={SMARTLINK_URL}
         target="_blank"
-        rel="noopener noreferrer sponsored"
+        rel="noopener sponsored"
+        referrerPolicy="no-referrer-when-downgrade"
         className="inline-flex min-h-[40px] items-center justify-center gap-2 whitespace-nowrap border border-[#4a181e] bg-[#110708] px-4 py-2 font-[family-name:var(--font-display)] text-xs font-semibold tracking-[0.12em] text-[#e6dbd7] transition-colors hover:border-[#b51822] hover:bg-[#1e0a0d] hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#e01b24]"
       >
         <span>Sponsored Link</span>
@@ -220,7 +259,8 @@ export function SponsoredLinkCard({ compact = false }: { compact?: boolean }) {
     <a
       href={SMARTLINK_URL}
       target="_blank"
-      rel="noopener noreferrer sponsored"
+      rel="noopener sponsored"
+      referrerPolicy="no-referrer-when-downgrade"
       className="group flex w-full items-center justify-between gap-4 border border-[#4a161b]/80 bg-[#0d0607]/95 px-5 py-4 transition-colors duration-200 hover:border-[#b51822] hover:bg-[#16080a] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#e01b24]"
     >
       <div className="min-w-0 text-left">
@@ -235,16 +275,18 @@ export function SponsoredLinkCard({ compact = false }: { compact?: boolean }) {
       </span>
     </a>
   );
-}
+});
 
 /**
- * Organized, non-overlapping responsive Adsterra showcase holding:
+ * Organized, memoized, non-overlapping responsive Adsterra showcase holding:
  * - Native Banner (container-9ce3227e81b98454e90bb6032acc4b35)
- * - Smartlink Sponsored Link placement
+ * - Smartlink Sponsored Link placements
  * - All 6 isolated banner sizes (728x90, 468x60, 320x50, 300x250, 160x300, 160x600)
- * Each script executes strictly once per page load and stays completely separate from the 5 doors and video player.
+ *
+ * Popunder (abscloud.org/1/...) and Social Bar (bauval.org/14/...) are loaded once
+ * directly in index.html (<head> and before </body>) with data-cfasync="false".
  */
-export function AdsterraSection() {
+export const AdsterraSection = memo(function AdsterraSection() {
   return (
     <section
       aria-label="Sponsored advertisements"
@@ -262,21 +304,21 @@ export function AdsterraSection() {
         <AdsterraBannerFrame unit={ADSTERRA_BANNERS.leaderboard} />
       </div>
 
-      {/* Native Banner Area */}
-      <div className="mb-8">
+      {/* Native Banner Area (kept measurable at full width; frames itself when Adsterra populates it) */}
+      <div className="mb-0 has-[#container-9ce3227e81b98454e90bb6032acc4b35:not(:empty)]:mb-8 has-[#container-9ce3227e81b98454e90bb6032acc4b35:not(:empty)]:border has-[#container-9ce3227e81b98454e90bb6032acc4b35:not(:empty)]:border-[#240e11]/70 has-[#container-9ce3227e81b98454e90bb6032acc4b35:not(:empty)]:bg-[#080506]/65 has-[#container-9ce3227e81b98454e90bb6032acc4b35:not(:empty)]:p-3 sm:has-[#container-9ce3227e81b98454e90bb6032acc4b35:not(:empty)]:p-4">
         <AdsterraNativeBanner />
       </div>
 
-      {/* Responsive Multi-Size Banner Layout (All remaining 5 banner units + Smartlink card) */}
-      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_auto_auto]">
-        {/* Left column: 300x250 + 468x60 + 320x50 + Sponsored Link */}
+      {/* Responsive Multi-Size Banner Layout (Remaining 5 banner units + Smartlink card) */}
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_auto]">
+        {/* Primary column: 300x250 + 468x60 + 320x50 + Sponsored Link */}
         <div className="flex min-w-0 flex-col gap-6">
           <div className="flex flex-col items-center gap-6 border border-[#240e11]/80 bg-[#080506]/75 p-4 sm:flex-row sm:items-center sm:justify-around">
             <div className="w-full max-w-[300px] shrink-0">
               <AdsterraBannerFrame unit={ADSTERRA_BANNERS.mediumRectangle} />
             </div>
 
-            <div className="flex min-w-0 flex-1 flex-col items-center justify-center gap-5 w-full">
+            <div className="flex w-full min-w-0 flex-1 flex-col items-center justify-center gap-5">
               <div className="w-full max-w-[468px]">
                 <AdsterraBannerFrame unit={ADSTERRA_BANNERS.fullBanner} />
               </div>
@@ -289,16 +331,17 @@ export function AdsterraSection() {
           <SponsoredLinkCard />
         </div>
 
-        {/* Middle column: 160x300 */}
-        <div className="mx-auto flex w-full max-w-[192px] items-center justify-center border border-[#240e11]/80 bg-[#080506]/75 p-4">
-          <AdsterraBannerFrame unit={ADSTERRA_BANNERS.skyscraper} />
-        </div>
+        {/* Side skyscraper pair: side-by-side on mobile/tablet/desktop for balanced height */}
+        <div className="grid grid-cols-2 items-start justify-items-center gap-4 sm:gap-5 lg:flex lg:items-start">
+          <div className="flex w-full max-w-[192px] items-center justify-center border border-[#240e11]/80 bg-[#080506]/75 p-3 sm:p-4">
+            <AdsterraBannerFrame unit={ADSTERRA_BANNERS.skyscraper} />
+          </div>
 
-        {/* Right column: 160x600 */}
-        <div className="mx-auto flex w-full max-w-[192px] items-center justify-center border border-[#240e11]/80 bg-[#080506]/75 p-4">
-          <AdsterraBannerFrame unit={ADSTERRA_BANNERS.wideSkyscraper} />
+          <div className="flex w-full max-w-[192px] items-center justify-center border border-[#240e11]/80 bg-[#080506]/75 p-3 sm:p-4">
+            <AdsterraBannerFrame unit={ADSTERRA_BANNERS.wideSkyscraper} />
+          </div>
         </div>
       </div>
     </section>
   );
-}
+});
