@@ -31,10 +31,9 @@ export const HAUNTED_DOORS: HauntedDoor[] = [
     whisper: 'Chains dragged across wet stone.',
     image: '/src/assets/images/door_one_cellar_1798059536296.jpg',
     imageAlt: 'Rusted iron-plated basement cellar door scarred with deep claw marks, chains, and a red glow underneath',
-    videoKind: 'mp4',
-    // Direct media stream extracted from https://pin.it/3n6gIf7lq (Pin 1003176885760079576)
-    videoUrl: 'https://v1.pinimg.com/videos/iht/expMp4/8a/ac/b0/8aacb05ed218d358f21ea429beca16a5_720w.mp4',
-    fallbackEmbedUrl: 'https://assets.pinterest.com/ext/embed.html?id=1003176885760079576',
+    videoKind: 'youtube',
+    // Assigned URL: https://youtu.be/FdxL1O-PIOU?si=CCMwo6Dov4AkbZqN
+    videoUrl: 'https://www.youtube.com/embed/FdxL1O-PIOU?autoplay=1&rel=0&playsinline=1&modestbranding=1',
     accentGlow: 'rgba(185, 16, 24, 0.52)',
     flickerDelay: '0s',
   },
