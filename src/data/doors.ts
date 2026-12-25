@@ -100,8 +100,8 @@ export const HAUNTED_DOORS: HauntedDoor[] = [
     image: '/src/assets/images/door_five_crypt_1798059537433.jpg',
     imageAlt: 'Monolithic charred black wood crypt door etched with sharp marks and glowing deep blood-red through a vertical crack',
     videoKind: 'youtube',
-    // Assigned URL: https://youtu.be/Uv1pbQMnxn8?si=d3H_WJNqbd23gxPe
-    videoUrl: 'https://www.youtube.com/embed/Uv1pbQMnxn8?autoplay=1&rel=0&playsinline=1&modestbranding=1',
+    // Assigned URL: https://youtu.be/jldfALUdiq8?si=ZDLg9Hv6x69GWb9-
+    videoUrl: 'https://www.youtube.com/embed/jldfALUdiq8?autoplay=1&rel=0&playsinline=1&modestbranding=1&fs=1',
     accentGlow: 'rgba(218, 18, 28, 0.62)',
     flickerDelay: '2.4s',
   },
