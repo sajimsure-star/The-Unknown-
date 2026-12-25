@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertCircle, Loader2, Maximize2, Minimize2, Play, RotateCcw, X } from 'lucide-react';
 import type { HauntedDoor } from '../data/doors';
 
@@ -7,9 +7,78 @@ interface VideoPlayerModalProps {
   onClose: () => void;
 }
 
+type FullscreenElement = HTMLElement & {
+  webkitRequestFullscreen?: () => Promise<void> | void;
+  mozRequestFullScreen?: () => Promise<void> | void;
+  msRequestFullscreen?: () => Promise<void> | void;
+};
+
+type WebKitVideoElement = HTMLVideoElement & {
+  webkitEnterFullscreen?: () => void;
+  webkitExitFullscreen?: () => void;
+  webkitDisplayingFullscreen?: boolean;
+};
+
+type FullscreenDocument = Document & {
+  webkitFullscreenElement?: Element | null;
+  mozFullScreenElement?: Element | null;
+  msFullscreenElement?: Element | null;
+  webkitExitFullscreen?: () => Promise<void> | void;
+  mozCancelFullScreen?: () => Promise<void> | void;
+  msExitFullscreen?: () => Promise<void> | void;
+};
+
+type OrientationLockable = ScreenOrientation & {
+  lock?: (orientation: 'landscape' | 'portrait' | 'any') => Promise<void>;
+  unlock?: () => void;
+};
+
+function getFullscreenElement(): Element | null {
+  const doc = document as FullscreenDocument;
+  return (
+    document.fullscreenElement ||
+    doc.webkitFullscreenElement ||
+    doc.mozFullScreenElement ||
+    doc.msFullscreenElement ||
+    null
+  );
+}
+
+function withYouTubeFullscreenParam(url: string): string {
+  if (!url.includes('youtube.com/embed/')) return url;
+  if (/[?&]fs=/.test(url)) return url;
+  const separator = url.includes('?') ? '&' : '?';
+  return `${url}${separator}fs=1`;
+}
+
+function tryLockLandscape(): void {
+  try {
+    const orientation = window.screen?.orientation as OrientationLockable | undefined;
+    if (orientation && typeof orientation.lock === 'function') {
+      orientation.lock('landscape').catch(() => {
+        // Orientation lock requires fullscreen + supported mobile browser; fail silently otherwise
+      });
+    }
+  } catch {
+    // Unsupported browser
+  }
+}
+
+function tryUnlockOrientation(): void {
+  try {
+    const orientation = window.screen?.orientation as OrientationLockable | undefined;
+    if (orientation && typeof orientation.unlock === 'function') {
+      orientation.unlock();
+    }
+  } catch {
+    // Unsupported browser
+  }
+}
+
 export function VideoPlayerModal({ door, onClose }: VideoPlayerModalProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const iframeRef = useRef<HTMLIFrameElement>(null);
   const [useFallbackEmbed, setUseFallbackEmbed] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isLoading, setIsLoading] = useState(door.videoKind === 'webm');
@@ -18,30 +87,88 @@ export function VideoPlayerModal({ door, onClose }: VideoPlayerModalProps) {
 
   const isHtml5Video = door.videoKind === 'mp4' || door.videoKind === 'webm';
   const displayTitle = door.videoTitle || door.title;
+  const embedSrc = door.videoKind === 'youtube' ? withYouTubeFullscreenParam(door.videoUrl) : door.videoUrl;
 
-  // Lock background scroll & support ESC to close
+  const exitAnyFullscreen = useCallback(async () => {
+    const doc = document as FullscreenDocument;
+    const video = videoRef.current as WebKitVideoElement | null;
+
+    if (video?.webkitDisplayingFullscreen && typeof video.webkitExitFullscreen === 'function') {
+      try {
+        video.webkitExitFullscreen();
+      } catch {
+        // Ignore
+      }
+    }
+
+    if (getFullscreenElement()) {
+      try {
+        if (document.exitFullscreen) {
+          await document.exitFullscreen();
+        } else if (doc.webkitExitFullscreen) {
+          await doc.webkitExitFullscreen();
+        } else if (doc.mozCancelFullScreen) {
+          await doc.mozCancelFullScreen();
+        } else if (doc.msExitFullscreen) {
+          await doc.msExitFullscreen();
+        }
+      } catch {
+        // Ignore
+      }
+    }
+
+    tryUnlockOrientation();
+  }, []);
+
+  // Lock background scroll, handle Escape, sync fullscreen & native iOS video fullscreen events
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        onClose();
+        if (getFullscreenElement()) {
+          void exitAnyFullscreen();
+        } else {
+          onClose();
+        }
       }
     };
 
     const handleFullscreenChange = () => {
-      setIsFullscreen(Boolean(document.fullscreenElement));
+      const active = Boolean(getFullscreenElement());
+      setIsFullscreen(active);
+      if (active) {
+        tryLockLandscape();
+      } else {
+        tryUnlockOrientation();
+      }
+    };
+
+    const video = videoRef.current as WebKitVideoElement | null;
+    const handleWebKitBeginFullscreen = () => {
+      setIsFullscreen(true);
+      tryLockLandscape();
+    };
+    const handleWebKitEndFullscreen = () => {
+      setIsFullscreen(false);
+      tryUnlockOrientation();
     };
 
     window.addEventListener('keydown', handleKeyDown);
     document.addEventListener('fullscreenchange', handleFullscreenChange);
+    document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
+    document.addEventListener('mozfullscreenchange', handleFullscreenChange);
+    document.addEventListener('MSFullscreenChange', handleFullscreenChange);
 
-    // Ensure HTML5 video starts unmuted with full volume right from user click gesture
-    if (videoRef.current) {
-      videoRef.current.muted = false;
-      videoRef.current.volume = 1;
-      const playPromise = videoRef.current.play();
+    if (video) {
+      video.addEventListener('webkitbeginfullscreen', handleWebKitBeginFullscreen);
+      video.addEventListener('webkitendfullscreen', handleWebKitEndFullscreen);
+
+      // Ensure HTML5 video starts unmuted with full volume right from user click gesture
+      video.muted = false;
+      video.volume = 1;
+      const playPromise = video.play();
       if (playPromise !== undefined) {
         playPromise
           .then(() => {
@@ -59,20 +186,118 @@ export function VideoPlayerModal({ door, onClose }: VideoPlayerModalProps) {
       document.body.style.overflow = previousOverflow;
       window.removeEventListener('keydown', handleKeyDown);
       document.removeEventListener('fullscreenchange', handleFullscreenChange);
-      if (document.fullscreenElement) {
-        document.exitFullscreen().catch(() => {});
+      document.removeEventListener('webkitfullscreenchange', handleFullscreenChange);
+      document.removeEventListener('mozfullscreenchange', handleFullscreenChange);
+      document.removeEventListener('MSFullscreenChange', handleFullscreenChange);
+      if (video) {
+        video.removeEventListener('webkitbeginfullscreen', handleWebKitBeginFullscreen);
+        video.removeEventListener('webkitendfullscreen', handleWebKitEndFullscreen);
       }
+      void exitAnyFullscreen();
     };
-  }, [onClose]);
+  }, [exitAnyFullscreen, onClose]);
 
-  const handleToggleFullscreen = () => {
-    const el = containerRef.current;
-    if (!el) return;
-    if (!document.fullscreenElement) {
-      el.requestFullscreen?.().catch(() => {});
-    } else {
-      document.exitFullscreen?.().catch(() => {});
+  const handleToggleFullscreen = async () => {
+    const video = videoRef.current as WebKitVideoElement | null;
+
+    if (isFullscreen || getFullscreenElement() || video?.webkitDisplayingFullscreen) {
+      await exitAnyFullscreen();
+      return;
     }
+
+    // 1. iPhone Safari native fullscreen for HTML5 <video> elements
+    if (isHtml5Video && !useFallbackEmbed && video) {
+      const container = containerRef.current as FullscreenElement | null;
+      const supportsContainerFullscreen = Boolean(
+        container?.requestFullscreen ||
+          container?.webkitRequestFullscreen ||
+          container?.mozRequestFullScreen ||
+          container?.msRequestFullscreen,
+      );
+
+      // Prefer native iOS video fullscreen when standard element fullscreen is unavailable
+      if (!supportsContainerFullscreen && typeof video.webkitEnterFullscreen === 'function') {
+        try {
+          video.webkitEnterFullscreen();
+          return;
+        } catch {
+          // Fall through to standard attempts
+        }
+      }
+
+      const target = (video as unknown as FullscreenElement) || container;
+      if (target) {
+        try {
+          if (target.requestFullscreen) {
+            await target.requestFullscreen();
+            tryLockLandscape();
+            return;
+          }
+          if (target.webkitRequestFullscreen) {
+            await target.webkitRequestFullscreen();
+            tryLockLandscape();
+            return;
+          }
+          if (target.mozRequestFullScreen) {
+            await target.mozRequestFullScreen();
+            tryLockLandscape();
+            return;
+          }
+          if (target.msRequestFullscreen) {
+            await target.msRequestFullscreen();
+            tryLockLandscape();
+            return;
+          }
+        } catch {
+          // Try native iOS fallback below
+        }
+      }
+
+      if (typeof video.webkitEnterFullscreen === 'function') {
+        try {
+          video.webkitEnterFullscreen();
+        } catch {
+          // Unsupported
+        }
+      }
+      return;
+    }
+
+    // 2. Standard cross-browser fullscreen for YouTube / embedded iframes (Android, Desktop, iPad)
+    const target = (containerRef.current || iframeRef.current) as FullscreenElement | null;
+    if (!target) return;
+
+    try {
+      if (target.requestFullscreen) {
+        await target.requestFullscreen();
+        tryLockLandscape();
+      } else if (target.webkitRequestFullscreen) {
+        await target.webkitRequestFullscreen();
+        tryLockLandscape();
+      } else if (target.mozRequestFullScreen) {
+        await target.mozRequestFullScreen();
+        tryLockLandscape();
+      } else if (target.msRequestFullscreen) {
+        await target.msRequestFullscreen();
+        tryLockLandscape();
+      } else if (iframeRef.current) {
+        const frame = iframeRef.current as unknown as FullscreenElement;
+        if (frame.requestFullscreen) {
+          await frame.requestFullscreen();
+          tryLockLandscape();
+        } else if (frame.webkitRequestFullscreen) {
+          await frame.webkitRequestFullscreen();
+          tryLockLandscape();
+        }
+      }
+    } catch {
+      // If container fullscreen is blocked, YouTube's built-in fullscreen button remains active inside the iframe
+    }
+  };
+
+  const handleClose = async () => {
+    await exitAnyFullscreen();
+    onClose();
   };
 
   const handlePlayWithSound = () => {
@@ -108,7 +333,6 @@ export function VideoPlayerModal({ door, onClose }: VideoPlayerModalProps) {
       setIsLoading(false);
       return;
     }
-    // For multi-source WebM video, only report fatal error when the video element has no network activity left
     const video = videoRef.current;
     if (video && video.networkState === HTMLMediaElement.NETWORK_LOADING) {
       return;
@@ -123,42 +347,43 @@ export function VideoPlayerModal({ door, onClose }: VideoPlayerModalProps) {
       role="dialog"
       aria-modal="true"
       aria-label={`${door.numeral}: ${displayTitle}`}
-      className="animate-player-in fixed inset-0 z-[2147483000] flex flex-col bg-[#020102] text-[#ece6e2]"
+      className="animate-player-in fixed inset-0 z-[2147483000] flex h-dvh w-screen flex-col bg-[#020102] text-[#ece6e2]"
     >
       {/* Top Player Control Bar */}
-      <div className="relative z-20 flex h-16 shrink-0 items-center justify-between gap-4 border-b border-[#3a1216]/80 bg-[#080405]/95 px-4 sm:px-6">
-        <div className="flex min-w-0 items-center gap-3">
-          <span className="font-[family-name:var(--font-display)] text-sm font-bold tracking-[0.14em] text-[#c9141e] whitespace-nowrap shrink-0">
+      <div className="relative z-20 flex min-h-[60px] shrink-0 items-center justify-between gap-2 border-b border-[#3a1216]/80 bg-[#080405]/95 px-3 py-2 sm:h-16 sm:gap-4 sm:px-6">
+        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+          <span className="font-[family-name:var(--font-display)] text-xs sm:text-sm font-bold tracking-[0.14em] text-[#c9141e] whitespace-nowrap shrink-0">
             {door.numeral}
           </span>
-          <span aria-hidden="true" className="text-[#5e4d4f] hidden sm:inline">
+          <span aria-hidden="true" className="hidden text-[#5e4d4f] sm:inline">
             /
           </span>
-          <span className="font-[family-name:var(--font-display)] text-sm font-semibold tracking-[0.06em] text-[#ede6e2] truncate">
+          <span className="font-[family-name:var(--font-display)] text-xs sm:text-sm font-semibold tracking-[0.06em] text-[#ede6e2] truncate">
             {displayTitle}
           </span>
         </div>
 
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
           <button
             type="button"
-            onClick={handleToggleFullscreen}
-            aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
-            className="inline-flex min-h-[40px] items-center justify-center gap-2 whitespace-nowrap border border-[#4a1e22] bg-[#12090a] px-3.5 py-2 font-[family-name:var(--font-display)] text-xs font-semibold tracking-[0.12em] text-[#e6dcd8] transition-colors hover:border-[#b51822] hover:bg-[#1f0c0f] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#e01b24]"
+            onClick={() => void handleToggleFullscreen()}
+            aria-pressed={isFullscreen}
+            aria-label={isFullscreen ? 'Exit fullscreen' : 'Watch video in fullscreen'}
+            className="inline-flex min-h-[42px] items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap border border-[#6e2128] bg-[#19080b] px-3 sm:px-4 py-2 font-[family-name:var(--font-display)] text-[11px] sm:text-xs font-semibold tracking-[0.12em] text-[#f2e8e4] transition-colors hover:border-[#d1202b] hover:bg-[#2a0c10] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#e01b24]"
           >
             {isFullscreen ? (
-              <Minimize2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <Minimize2 className="h-4 w-4 shrink-0 text-[#e01b24]" aria-hidden="true" />
             ) : (
-              <Maximize2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <Maximize2 className="h-4 w-4 shrink-0 text-[#e01b24]" aria-hidden="true" />
             )}
-            <span className="hidden sm:inline">{isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}</span>
+            <span>{isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}</span>
           </button>
 
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => void handleClose()}
             aria-label="Close video player and return to the five doors"
-            className="inline-flex min-h-[40px] items-center justify-center gap-2 whitespace-nowrap border border-[#c9202a] bg-[#8f0c14] px-4 py-2 font-[family-name:var(--font-display)] text-xs font-bold tracking-[0.16em] text-white transition-colors hover:bg-[#b8141e] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ff4d57]"
+            className="inline-flex min-h-[42px] items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap border border-[#c9202a] bg-[#8f0c14] px-3 sm:px-4 py-2 font-[family-name:var(--font-display)] text-[11px] sm:text-xs font-bold tracking-[0.16em] text-white transition-colors hover:bg-[#b8141e] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ff4d57]"
           >
             <X className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>CLOSE</span>
@@ -166,7 +391,7 @@ export function VideoPlayerModal({ door, onClose }: VideoPlayerModalProps) {
         </div>
       </div>
 
-      {/* Fullscreen Embedded Video Stage */}
+      {/* Fullscreen Embedded Video Stage (supports portrait & landscape rotation) */}
       <div className="relative flex flex-1 items-center justify-center overflow-hidden bg-black">
         {isHtml5Video && !useFallbackEmbed ? (
           <>
@@ -274,6 +499,7 @@ export function VideoPlayerModal({ door, onClose }: VideoPlayerModalProps) {
         ) : door.videoKind === 'mp4' && useFallbackEmbed && door.fallbackEmbedUrl ? (
           <div className="flex h-full w-full items-center justify-center p-2 sm:p-4">
             <iframe
+              ref={iframeRef}
               src={door.fallbackEmbedUrl}
               title={`${door.numeral} — ${displayTitle}`}
               className="h-full w-full max-w-[540px] border-0 bg-black"
@@ -283,14 +509,19 @@ export function VideoPlayerModal({ door, onClose }: VideoPlayerModalProps) {
             />
           </div>
         ) : (
-          <iframe
-            src={door.videoUrl}
-            title={`${door.numeral} — ${displayTitle}`}
-            className="h-full w-full border-0 bg-black"
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen; web-share"
-            allowFullScreen
-            referrerPolicy="strict-origin-when-cross-origin"
-          />
+          <div className="flex h-full w-full items-center justify-center bg-black">
+            <div className="relative aspect-video w-full max-h-full max-w-full">
+              <iframe
+                ref={iframeRef}
+                src={embedSrc}
+                title={`${door.numeral} — ${displayTitle}`}
+                className="absolute inset-0 h-full w-full border-0 bg-black"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen; web-share"
+                allowFullScreen
+                referrerPolicy="strict-origin-when-cross-origin"
+              />
+            </div>
+          </div>
         )}
 
         {/* Brief cinematic double-door veil parting on open (non-blocking pointer events) */}
