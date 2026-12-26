@@ -10,7 +10,6 @@ import {
   CheckCircle2,
   Lock,
   LogOut,
-  Mail,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
@@ -28,11 +27,9 @@ import {
   googleProvider,
 } from '../lib/firebase';
 import {
-  fetchAdminSwitchInfo,
+  fetchAdminSignInStatus,
   notifyAdminAutoHide,
-  sendAdminControlEmail,
-  setAdminSwitchStatus,
-  type AdminSwitchInfo,
+  setAdminSignInVisibility,
 } from '../lib/adminSwitchClient';
 import {
   approvePaymentRequest,
@@ -109,10 +106,9 @@ export function AdminDashboardModal({ onClose }: AdminDashboardModalProps) {
   const [endInput, setEndInput] = useState('');
   const [savingSettings, setSavingSettings] = useState(false);
 
-  // Email-controlled Admin Sign-In visibility switch state
-  const [switchInfo, setSwitchInfo] = useState<AdminSwitchInfo | null>(null);
+  // Simple backend admin_signin_visible state
+  const [adminSignInVisible, setAdminSignInVisible] = useState<boolean | null>(null);
   const [switchBusy, setSwitchBusy] = useState(false);
-  const [sendingEmail, setSendingEmail] = useState(false);
 
   const isAuthorized = Boolean(
     user &&
@@ -153,12 +149,12 @@ export function AdminDashboardModal({ onClose }: AdminDashboardModalProps) {
     setLoadingData(true);
     setActionError('');
     try {
-      const [next, nextSwitch] = await Promise.all([
+      const [next, nextStatus] = await Promise.all([
         fetchAdminDashboardData(),
-        fetchAdminSwitchInfo().catch(() => null),
+        fetchAdminSignInStatus().catch(() => null),
       ]);
       setData(next);
-      if (nextSwitch) setSwitchInfo(nextSwitch);
+      if (nextStatus) setAdminSignInVisible(nextStatus.admin_signin_visible);
       setPrizeOption(next.config.prizeOption);
       setLegalVerified(next.config.legalVerified);
       setSalesEnabled(next.config.salesEnabled);
@@ -199,8 +195,7 @@ export function AdminDashboardModal({ onClose }: AdminDashboardModalProps) {
         ensureAdminInitializedInBackend(),
         notifyAdminAutoHide(),
       ]);
-      const refreshed = await fetchAdminSwitchInfo().catch(() => null);
-      if (refreshed) setSwitchInfo(refreshed);
+      setAdminSignInVisible(false);
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       if (msg.includes('popup-closed-by-user')) {
@@ -216,56 +211,29 @@ export function AdminDashboardModal({ onClose }: AdminDashboardModalProps) {
   const handleSignOut = async () => {
     await signOut(auth);
     setData(null);
-    setSwitchInfo(null);
+    setAdminSignInVisible(null);
     setActionSuccess('');
     setActionError('');
   };
 
-  const handleToggleSwitch = async (nextEnabled: boolean) => {
+  const handleToggleSwitch = async (nextVisible: boolean) => {
     setActionError('');
     setActionSuccess('');
     setSwitchBusy(true);
     try {
-      const updated = await setAdminSwitchStatus(nextEnabled);
-      setSwitchInfo((prev) =>
-        prev
-          ? { ...prev, enabled: updated.enabled, updatedAt: updated.updatedAt }
-          : {
-              enabled: updated.enabled,
-              updatedAt: updated.updatedAt,
-              emailConfigured: false,
-              emailProvider: 'Resend',
-            },
-      );
+      const updated = await setAdminSignInVisibility(nextVisible);
+      setAdminSignInVisible(updated.admin_signin_visible);
       setActionSuccess(
-        nextEnabled
-          ? 'Public Admin Sign-In button turned ON live for all visitors.'
-          : 'Public Admin Sign-In button turned OFF and hidden from all visitors.',
+        nextVisible
+          ? 'Admin Sign-In button turned ON for public visitors.'
+          : 'Admin Sign-In button turned OFF and hidden from public visitors.',
       );
     } catch (error) {
       setActionError(
-        error instanceof Error ? error.message : 'Failed to update Admin Sign-In switch.',
+        error instanceof Error ? error.message : 'Failed to update Admin Sign-In visibility.',
       );
     } finally {
       setSwitchBusy(false);
-    }
-  };
-
-  const handleSendControlEmail = async () => {
-    setActionError('');
-    setActionSuccess('');
-    setSendingEmail(true);
-    try {
-      const res = await sendAdminControlEmail();
-      setActionSuccess(
-        `Private TURN ON / TURN OFF control links sent to ${AUTHORIZED_ADMIN_EMAIL} (expires in ${res.expiresInMinutes ?? 30} minutes, single-use).`,
-      );
-    } catch (error) {
-      setActionError(
-        error instanceof Error ? error.message : 'Could not send control email.',
-      );
-    } finally {
-      setSendingEmail(false);
     }
   };
 
@@ -839,61 +807,50 @@ export function AdminDashboardModal({ onClose }: AdminDashboardModalProps) {
               {/* CAMPAIGN SETTINGS TAB */}
               {activeTab === 'settings' && data && (
                 <div className="max-w-2xl space-y-5">
-                  {/* Email-Controlled Admin Sign-In Visibility Switch */}
+                  {/* Simple Admin Sign-In Visibility Switch (admin_signin_visible) */}
                   <div className="space-y-3 border border-[#5a1c22] bg-[#120709] p-4">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div>
                         <h3 className="font-[family-name:var(--font-display)] text-sm font-bold uppercase tracking-[0.12em] text-white">
-                          Public Admin Sign-In Button Switch
+                          Public Admin Sign-In Visibility
                         </h3>
                         <p className="mt-0.5 text-xs text-[#b5a9a4]">
-                          Automatically turns OFF whenever you complete Google Admin login.
+                          Automatically turns OFF whenever you sign in with Google.
                         </p>
                       </div>
                       <span
                         className={`border px-2.5 py-1 text-[11px] font-bold uppercase tracking-[0.14em] ${
-                          switchInfo?.enabled
+                          adminSignInVisible
                             ? 'border-[#4ade80] bg-[#0b2a17] text-[#bbf7d0]'
                             : 'border-[#731820] bg-[#21090c] text-[#ff9da3]'
                         }`}
                       >
-                        {switchInfo === null ? 'Syncing' : switchInfo.enabled ? 'Visible' : 'Hidden'}
+                        {adminSignInVisible === null
+                          ? 'Syncing'
+                          : adminSignInVisible
+                            ? 'ON (Visible)'
+                            : 'OFF (Hidden)'}
                       </span>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2.5">
                       <button
                         type="button"
-                        disabled={switchBusy || switchInfo?.enabled === true}
+                        disabled={switchBusy || adminSignInVisible === true}
                         onClick={() => void handleToggleSwitch(true)}
                         className="min-h-[36px] border border-[#2d7a4a] bg-[#0c2e19] px-4 text-xs font-bold uppercase tracking-[0.12em] text-[#bbf7d0] hover:bg-[#14532d] cursor-pointer disabled:opacity-45"
                       >
-                        Turn ON
+                        ON
                       </button>
                       <button
                         type="button"
-                        disabled={switchBusy || switchInfo?.enabled === false}
+                        disabled={switchBusy || adminSignInVisible === false}
                         onClick={() => void handleToggleSwitch(false)}
                         className="min-h-[36px] border border-[#8a1e27] bg-[#2a0b0f] px-4 text-xs font-bold uppercase tracking-[0.12em] text-[#ff9da3] hover:bg-[#471117] cursor-pointer disabled:opacity-45"
                       >
-                        Turn OFF
-                      </button>
-                      <button
-                        type="button"
-                        disabled={sendingEmail}
-                        onClick={() => void handleSendControlEmail()}
-                        className="inline-flex min-h-[36px] items-center gap-1.5 border border-[#5f2228] bg-[#1a0a0d] px-4 text-xs font-semibold uppercase tracking-[0.1em] text-[#f0e3de] hover:border-[#e01b24] cursor-pointer disabled:opacity-50"
-                      >
-                        <Mail className="h-3.5 w-3.5 text-[#e04850]" aria-hidden="true" />
-                        <span>{sendingEmail ? 'Sending...' : 'Send Control Email'}</span>
+                        OFF
                       </button>
                     </div>
-
-                    {switchInfo && !switchInfo.emailConfigured && (
-                      <p className="text-xs text-[#fbbf24]">
-                        Email delivery is not yet configured. Add valid <code>RESEND_API_KEY</code> and <code>EMAIL_FROM</code> secrets on the server to send private TURN ON / TURN OFF email links.
-                      </p>
-                    )}
                   </div>
 
                   {data.config.winnerAnnounced && (

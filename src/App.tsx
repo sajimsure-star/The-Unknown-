@@ -9,7 +9,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { LuckyDrawSection } from './components/LuckyDrawSection';
 import { AdminDashboardModal } from './components/AdminDashboardModal';
 import { testConnection } from './lib/firebase';
-import { subscribeAdminLoginSwitch } from './lib/adminSwitchClient';
+import { subscribeAdminSignInVisible } from './lib/adminSwitchClient';
 import { CORRIDOR_BACKDROP, HAUNTED_DOORS, type HauntedDoor } from './data/doors';
 import { horrorAudio } from './utils/horrorAudio';
 import {
@@ -46,9 +46,9 @@ export default function App() {
   // and watch for private /admin, #admin, or ?admin=1 login routes
   useEffect(() => {
     void testConnection();
-    const unsubSwitch = subscribeAdminLoginSwitch(
-      (enabled) => {
-        setAdminSwitchStatus(enabled ? 'visible' : 'hidden');
+    const unsubSwitch = subscribeAdminSignInVisible(
+      (visible) => {
+        setAdminSwitchStatus(visible ? 'visible' : 'hidden');
       },
       () => {
         // Fail closed on error so login buttons stay hidden from public visitors

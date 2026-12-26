@@ -1,13 +1,8 @@
 import { auth } from './firebase';
 
-export interface PublicSwitchStatus {
-  enabled: boolean;
+export interface AdminSignInStatusResponse {
+  admin_signin_visible: boolean;
   updatedAt: number;
-}
-
-export interface AdminSwitchInfo extends PublicSwitchStatus {
-  emailConfigured: boolean;
-  emailProvider: string;
 }
 
 async function getBearerHeaders(): Promise<HeadersInit> {
@@ -23,11 +18,11 @@ async function getBearerHeaders(): Promise<HeadersInit> {
 }
 
 /**
- * Subscribes to live public Admin Sign-In button visibility from the backend server.
- * Immediately hydrates via GET /api/admin-switch/status and receives zero-refresh updates via SSE.
+ * Subscribes to live public Admin Sign-In button visibility (admin_signin_visible)
+ * with instant Server-Sent Events updates and automatic reconnect.
  */
-export function subscribeAdminLoginSwitch(
-  onUpdate: (enabled: boolean) => void,
+export function subscribeAdminSignInVisible(
+  onUpdate: (visible: boolean) => void,
   onError?: (error: unknown) => void,
 ): () => void {
   let closed = false;
@@ -36,11 +31,11 @@ export function subscribeAdminLoginSwitch(
 
   const fetchInitial = async () => {
     try {
-      const res = await fetch('/api/admin-switch/status', { cache: 'no-store' });
+      const res = await fetch('/api/admin-signin/status', { cache: 'no-store' });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as PublicSwitchStatus;
-      if (!closed && typeof data.enabled === 'boolean') {
-        onUpdate(data.enabled);
+      const data = (await res.json()) as AdminSignInStatusResponse;
+      if (!closed && typeof data.admin_signin_visible === 'boolean') {
+        onUpdate(data.admin_signin_visible);
       }
     } catch (error) {
       if (!closed) {
@@ -52,13 +47,13 @@ export function subscribeAdminLoginSwitch(
   const connectStream = () => {
     if (closed || typeof EventSource === 'undefined') return;
     try {
-      source = new EventSource('/api/admin-switch/stream');
+      source = new EventSource('/api/admin-signin/stream');
       source.onmessage = (event) => {
         if (closed) return;
         try {
-          const parsed = JSON.parse(event.data) as PublicSwitchStatus;
-          if (typeof parsed.enabled === 'boolean') {
-            onUpdate(parsed.enabled);
+          const parsed = JSON.parse(event.data) as AdminSignInStatusResponse;
+          if (typeof parsed.admin_signin_visible === 'boolean') {
+            onUpdate(parsed.admin_signin_visible);
           }
         } catch {
           // Ignore malformed keepalive payload
@@ -92,60 +87,45 @@ export function subscribeAdminLoginSwitch(
   };
 }
 
-export async function notifyAdminAutoHide(): Promise<PublicSwitchStatus | null> {
+export async function fetchAdminSignInStatus(): Promise<AdminSignInStatusResponse> {
+  const res = await fetch('/api/admin-signin/status', { cache: 'no-store' });
+  if (!res.ok) {
+    throw new Error('Could not load Admin Sign-In visibility status.');
+  }
+  return (await res.json()) as AdminSignInStatusResponse;
+}
+
+export async function notifyAdminAutoHide(): Promise<AdminSignInStatusResponse | null> {
   try {
     const headers = await getBearerHeaders();
-    const res = await fetch('/api/admin-switch/auto-hide', {
+    const res = await fetch('/api/admin-signin/auto-hide', {
       method: 'POST',
       headers,
     });
     if (!res.ok) return null;
-    return (await res.json()) as PublicSwitchStatus;
+    return (await res.json()) as AdminSignInStatusResponse;
   } catch {
     return null;
   }
 }
 
-export async function fetchAdminSwitchInfo(): Promise<AdminSwitchInfo> {
+export async function setAdminSignInVisibility(
+  visible: boolean,
+): Promise<AdminSignInStatusResponse> {
   const headers = await getBearerHeaders();
-  const res = await fetch('/api/admin-switch/admin-status', {
-    method: 'GET',
-    headers,
-    cache: 'no-store',
-  });
-  if (!res.ok) {
-    throw new Error('Could not load Admin Sign-In switch status.');
-  }
-  return (await res.json()) as AdminSwitchInfo;
-}
-
-export async function setAdminSwitchStatus(enabled: boolean): Promise<PublicSwitchStatus> {
-  const headers = await getBearerHeaders();
-  const res = await fetch('/api/admin-switch/set-status', {
+  const res = await fetch('/api/admin-signin/visibility', {
     method: 'POST',
     headers,
-    body: JSON.stringify({ enabled }),
-  });
-  const body = (await res.json().catch(() => ({}))) as { error?: string } & Partial<PublicSwitchStatus>;
-  if (!res.ok || typeof body.enabled !== 'boolean') {
-    throw new Error(body.error || 'Could not update Admin Sign-In visibility.');
-  }
-  return { enabled: body.enabled, updatedAt: body.updatedAt ?? Date.now() };
-}
-
-export async function sendAdminControlEmail(): Promise<{ sent: boolean; expiresInMinutes?: number }> {
-  const headers = await getBearerHeaders();
-  const res = await fetch('/api/admin-switch/send-email', {
-    method: 'POST',
-    headers,
+    body: JSON.stringify({ admin_signin_visible: visible }),
   });
   const body = (await res.json().catch(() => ({}))) as {
-    sent?: boolean;
-    expiresInMinutes?: number;
     error?: string;
-  };
-  if (!res.ok || !body.sent) {
-    throw new Error(body.error || 'Could not send control email.');
+  } & Partial<AdminSignInStatusResponse>;
+  if (!res.ok || typeof body.admin_signin_visible !== 'boolean') {
+    throw new Error(body.error || 'Could not update Admin Sign-In visibility.');
   }
-  return { sent: true, expiresInMinutes: body.expiresInMinutes };
+  return {
+    admin_signin_visible: body.admin_signin_visible,
+    updatedAt: body.updatedAt ?? Date.now(),
+  };
 }
