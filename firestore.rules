@@ -1,0 +1,366 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidRefCode(id) {
+      return id is string && id.size() >= 8 && id.size() <= 32 && id.matches('^[A-Za-z0-9_\\-]+$');
+    }
+
+    function isValidTxnId(id) {
+      return id is string && id.size() >= 6 && id.size() <= 24 && id.matches('^[A-Z0-9]+$');
+    }
+
+    function isValidTicketNumber(id) {
+      return id is string && id.size() >= 8 && id.size() <= 32 && id.matches('^[A-Z0-9_\\-]+$');
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // Strict authorized Admin gate: ONLY verified sajimsure@gmail.com
+    function isAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'sajimsure@gmail.com';
+    }
+
+    // Validation blueprints
+    function isValidLotteryConfig(data) {
+      return data.keys().hasAll([
+          'title', 'prizeOption', 'prizeLabel', 'ticketPriceBdt', 'nagadNumber',
+          'salesEnabled', 'legalVerified', 'startAtMs', 'endAtMs',
+          'approvedTicketsCount', 'participantsCount', 'winnerAnnounced',
+          'winningTicketNumber', 'winnerDisplayName', 'drawId', 'drawnAtMs', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'prizeOption', 'prizeLabel', 'ticketPriceBdt', 'nagadNumber',
+          'salesEnabled', 'legalVerified', 'startAtMs', 'endAtMs',
+          'approvedTicketsCount', 'participantsCount', 'winnerAnnounced',
+          'winningTicketNumber', 'winnerDisplayName', 'drawId', 'drawnAtMs', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 100
+        && data.prizeOption in ['iphone_17', 'oneplus']
+        && data.prizeLabel is string && data.prizeLabel.size() >= 3 && data.prizeLabel.size() <= 80
+        && data.ticketPriceBdt == 10
+        && data.nagadNumber == '01982796538'
+        && data.salesEnabled is bool
+        && data.legalVerified is bool
+        && (data.salesEnabled == false || data.legalVerified == true)
+        && data.startAtMs is int && data.startAtMs > 0
+        && data.endAtMs is int && data.endAtMs > data.startAtMs
+        && data.approvedTicketsCount is int && data.approvedTicketsCount >= 0
+        && data.participantsCount is int && data.participantsCount >= 0
+        && data.winnerAnnounced is bool
+        && data.winningTicketNumber is string && data.winningTicketNumber.size() <= 32
+        && data.winnerDisplayName is string && data.winnerDisplayName.size() <= 100
+        && data.drawId is string && data.drawId.size() <= 64
+        && data.drawnAtMs is int && data.drawnAtMs >= 0
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidAdminStats(data) {
+      return data.keys().hasAll([
+          'totalCollectedBdt', 'approvedOrdersCount', 'pendingOrdersCount', 'rejectedOrdersCount', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'totalCollectedBdt', 'approvedOrdersCount', 'pendingOrdersCount', 'rejectedOrdersCount', 'updatedAt'
+        ])
+        && data.totalCollectedBdt is int && data.totalCollectedBdt >= 0
+        && data.approvedOrdersCount is int && data.approvedOrdersCount >= 0
+        && data.pendingOrdersCount is int && data.pendingOrdersCount >= 0
+        && data.rejectedOrdersCount is int && data.rejectedOrdersCount >= 0
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidPaymentRequest(data, refCode) {
+      return data.keys().hasAll([
+          'refCode', 'nagadTxnId', 'nagadTxnIdNormalized', 'ticketQty', 'amountBdt',
+          'status', 'ticketNumbers', 'customerSubmitted', 'rejectionReason',
+          'submittedAt', 'updatedAt', 'approvedAtMs'
+        ])
+        && data.keys().hasOnly([
+          'refCode', 'nagadTxnId', 'nagadTxnIdNormalized', 'ticketQty', 'amountBdt',
+          'status', 'ticketNumbers', 'customerSubmitted', 'rejectionReason',
+          'submittedAt', 'updatedAt', 'approvedAtMs'
+        ])
+        && data.refCode == refCode
+        && isValidRefCode(data.refCode)
+        && data.nagadTxnId is string && data.nagadTxnId.size() >= 6 && data.nagadTxnId.size() <= 24
+        && data.nagadTxnId.matches('^[A-Za-z0-9]{6,24}$')
+        && isValidTxnId(data.nagadTxnIdNormalized)
+        && data.nagadTxnIdNormalized == data.nagadTxnId.upper()
+        && data.ticketQty is int && data.ticketQty >= 1 && data.ticketQty <= 100
+        && data.amountBdt is int && data.amountBdt == data.ticketQty * 10
+        && data.status in ['pending', 'approved', 'rejected']
+        && data.ticketNumbers is list && data.ticketNumbers.size() <= 100
+        && (data.ticketNumbers.size() == 0 || (data.ticketNumbers[0] is string && data.ticketNumbers[0].size() >= 8 && data.ticketNumbers[0].size() <= 32))
+        && data.customerSubmitted is bool
+        && data.rejectionReason is string && data.rejectionReason.size() <= 200
+        && data.submittedAt is timestamp
+        && data.updatedAt is timestamp && data.updatedAt == request.time
+        && data.approvedAtMs is int && data.approvedAtMs >= 0;
+    }
+
+    function isValidUsedTxnId(data) {
+      return data.keys().hasAll(['refCode', 'createdAt'])
+        && data.keys().hasOnly(['refCode', 'createdAt'])
+        && isValidRefCode(data.refCode)
+        && data.createdAt is timestamp && data.createdAt == request.time;
+    }
+
+    function isValidCustomerDetail(data, refCode) {
+      return data.keys().hasAll(['refCode', 'fullName', 'mobileNumber', 'deliveryAddress', 'submittedAt'])
+        && data.keys().hasOnly(['refCode', 'fullName', 'mobileNumber', 'deliveryAddress', 'submittedAt'])
+        && data.refCode == refCode
+        && isValidRefCode(data.refCode)
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100
+        && data.mobileNumber is string && data.mobileNumber.size() >= 7 && data.mobileNumber.size() <= 20
+        && data.mobileNumber.matches('^[0-9+\\-\\s]{7,20}$')
+        && data.deliveryAddress is string && data.deliveryAddress.size() >= 8 && data.deliveryAddress.size() <= 400
+        && data.submittedAt is timestamp && data.submittedAt == request.time;
+    }
+
+    function isValidApprovedTicket(data, ticketNumber) {
+      return data.keys().hasAll(['ticketNumber', 'refCode', 'issuedAt'])
+        && data.keys().hasOnly(['ticketNumber', 'refCode', 'issuedAt'])
+        && data.ticketNumber == ticketNumber
+        && isValidTicketNumber(data.ticketNumber)
+        && isValidRefCode(data.refCode)
+        && data.issuedAt is timestamp && data.issuedAt == request.time;
+    }
+
+    function isValidDrawRecord(data, drawId) {
+      return data.keys().hasAll([
+          'drawId', 'prizeOption', 'prizeLabel', 'winningTicketNumber', 'winnerDisplayName',
+          'totalApprovedTickets', 'totalParticipants', 'randomSeedHash', 'drawnAtMs', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'drawId', 'prizeOption', 'prizeLabel', 'winningTicketNumber', 'winnerDisplayName',
+          'totalApprovedTickets', 'totalParticipants', 'randomSeedHash', 'drawnAtMs', 'createdAt'
+        ])
+        && data.drawId == drawId
+        && isValidId(data.drawId) && data.drawId.size() >= 8 && data.drawId.size() <= 64
+        && data.prizeOption in ['iphone_17', 'oneplus']
+        && data.prizeLabel is string && data.prizeLabel.size() >= 3 && data.prizeLabel.size() <= 80
+        && isValidTicketNumber(data.winningTicketNumber)
+        && data.winnerDisplayName is string && data.winnerDisplayName.size() >= 1 && data.winnerDisplayName.size() <= 100
+        && data.totalApprovedTickets is int && data.totalApprovedTickets >= 1
+        && data.totalParticipants is int && data.totalParticipants >= 1
+        && data.randomSeedHash is string && data.randomSeedHash.size() == 64 && data.randomSeedHash.matches('^[a-f0-9]{64}$')
+        && data.drawnAtMs is int && data.drawnAtMs > 0
+        && data.createdAt is timestamp && data.createdAt == request.time;
+    }
+
+    function salesAreCurrentlyOpen() {
+      let cfg = get(/databases/$(database)/documents/lotteryConfig/current).data;
+      return exists(/databases/$(database)/documents/lotteryConfig/current)
+        && cfg.salesEnabled == true
+        && cfg.legalVerified == true
+        && cfg.winnerAnnounced == false
+        && request.time.toMillis() >= cfg.startAtMs
+        && request.time.toMillis() <= cfg.endAtMs;
+    }
+
+    // 1. Public Campaign Configuration (singleton /lotteryConfig/current)
+    match /lotteryConfig/{configId} {
+      allow get: if configId == 'current';
+      allow list: if false;
+      allow create: if isAdmin()
+        && configId == 'current'
+        && isValidLotteryConfig(incoming())
+        && incoming().winnerAnnounced == false
+        && incoming().approvedTicketsCount == 0
+        && incoming().participantsCount == 0;
+      allow update: if isAdmin() && configId == 'current' && isValidLotteryConfig(incoming())
+        && (
+          // Before a winner is announced, admin may update campaign settings, counts, or announce the draw
+          (
+            existing().winnerAnnounced == false
+            && (
+              (incoming().winnerAnnounced == false && incoming().diff(existing()).affectedKeys().hasOnly([
+                'prizeOption', 'prizeLabel', 'salesEnabled', 'legalVerified',
+                'startAtMs', 'endAtMs', 'approvedTicketsCount', 'participantsCount', 'updatedAt'
+              ]))
+              || (
+                incoming().winnerAnnounced == true
+                && incoming().drawId.size() >= 8
+                && incoming().winningTicketNumber.size() >= 8
+                && incoming().winnerDisplayName.size() >= 1
+                && incoming().drawnAtMs > 0
+                && existsAfter(/databases/$(database)/documents/drawHistory/$(incoming().drawId))
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'winnerAnnounced', 'winningTicketNumber', 'winnerDisplayName',
+                  'drawId', 'drawnAtMs', 'salesEnabled', 'updatedAt'
+                ])
+              )
+            )
+          )
+          // After winner is announced, winning ticket & draw fields are permanently locked (immutable)
+          || (
+            existing().winnerAnnounced == true
+            && incoming().winnerAnnounced == true
+            && incoming().winningTicketNumber == existing().winningTicketNumber
+            && incoming().winnerDisplayName == existing().winnerDisplayName
+            && incoming().drawId == existing().drawId
+            && incoming().drawnAtMs == existing().drawnAtMs
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'salesEnabled', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // 2. Private Admin Financial Summary
+    match /adminStats/{statsId} {
+      allow get: if isAdmin() && statsId == 'summary';
+      allow list: if false;
+      allow create: if isAdmin() && statsId == 'summary' && isValidAdminStats(incoming());
+      allow update: if isAdmin() && statsId == 'summary' && isValidAdminStats(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'totalCollectedBdt', 'approvedOrdersCount', 'pendingOrdersCount', 'rejectedOrdersCount', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // 3. Payment Requests (NO public list; unguessable refCode get; no PII inside)
+    match /paymentRequests/{refCode} {
+      allow get: if isValidRefCode(refCode);
+      allow list: if isAdmin();
+      allow create: if isValidRefCode(refCode)
+        && isValidPaymentRequest(incoming(), refCode)
+        && incoming().status == 'pending'
+        && incoming().ticketNumbers.size() == 0
+        && incoming().customerSubmitted == false
+        && incoming().rejectionReason == ''
+        && incoming().approvedAtMs == 0
+        && incoming().submittedAt == request.time
+        && salesAreCurrentlyOpen()
+        && !exists(/databases/$(database)/documents/usedTxnIds/$(incoming().nagadTxnIdNormalized))
+        && existsAfter(/databases/$(database)/documents/usedTxnIds/$(incoming().nagadTxnIdNormalized));
+      allow update: if isValidRefCode(refCode) && isValidPaymentRequest(incoming(), refCode) && (
+        // Action 1: Admin approves pending request and issues exact ticketQty unique numbers
+        (
+          isAdmin()
+          && existing().status == 'pending'
+          && incoming().status == 'approved'
+          && incoming().refCode == existing().refCode
+          && incoming().nagadTxnId == existing().nagadTxnId
+          && incoming().nagadTxnIdNormalized == existing().nagadTxnIdNormalized
+          && incoming().ticketQty == existing().ticketQty
+          && incoming().amountBdt == existing().amountBdt
+          && incoming().submittedAt == existing().submittedAt
+          && incoming().customerSubmitted == existing().customerSubmitted
+          && incoming().ticketNumbers.size() == existing().ticketQty
+          && incoming().approvedAtMs > 0
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'ticketNumbers', 'approvedAtMs', 'rejectionReason', 'updatedAt'
+          ])
+        )
+        // Action 2: Admin rejects pending request
+        || (
+          isAdmin()
+          && existing().status == 'pending'
+          && incoming().status == 'rejected'
+          && incoming().refCode == existing().refCode
+          && incoming().nagadTxnId == existing().nagadTxnId
+          && incoming().nagadTxnIdNormalized == existing().nagadTxnIdNormalized
+          && incoming().ticketQty == existing().ticketQty
+          && incoming().amountBdt == existing().amountBdt
+          && incoming().submittedAt == existing().submittedAt
+          && incoming().ticketNumbers.size() == 0
+          && incoming().approvedAtMs == 0
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'rejectionReason', 'updatedAt'
+          ])
+        )
+        // Action 3: Approved customer marks details submitted atomically alongside customerDetails create
+        || (
+          existing().status == 'approved'
+          && existing().customerSubmitted == false
+          && incoming().status == 'approved'
+          && incoming().customerSubmitted == true
+          && incoming().refCode == existing().refCode
+          && incoming().nagadTxnId == existing().nagadTxnId
+          && incoming().nagadTxnIdNormalized == existing().nagadTxnIdNormalized
+          && incoming().ticketQty == existing().ticketQty
+          && incoming().amountBdt == existing().amountBdt
+          && incoming().submittedAt == existing().submittedAt
+          && incoming().ticketNumbers == existing().ticketNumbers
+          && incoming().approvedAtMs == existing().approvedAtMs
+          && existsAfter(/databases/$(database)/documents/customerDetails/$(refCode))
+          && incoming().diff(existing()).affectedKeys().hasOnly(['customerSubmitted', 'updatedAt'])
+        )
+      );
+      allow delete: if false;
+    }
+
+    // 4. Immutable Unique Transaction ID Registry (no public read to prevent probing/enumeration)
+    match /usedTxnIds/{txnId} {
+      allow get: if isAdmin() && isValidTxnId(txnId);
+      allow list: if false;
+      allow create: if isValidTxnId(txnId)
+        && isValidUsedTxnId(incoming())
+        && salesAreCurrentlyOpen()
+        && !exists(/databases/$(database)/documents/usedTxnIds/$(txnId))
+        && existsAfter(/databases/$(database)/documents/paymentRequests/$(incoming().refCode));
+      allow update, delete: if false;
+    }
+
+    // 5. Strictly Isolated Customer PII (fullName, mobileNumber, deliveryAddress)
+    match /customerDetails/{refCode} {
+      allow get: if isAdmin() && isValidRefCode(refCode);
+      allow list: if isAdmin();
+      allow create: if isValidRefCode(refCode)
+        && isValidCustomerDetail(incoming(), refCode)
+        && exists(/databases/$(database)/documents/paymentRequests/$(refCode))
+        && get(/databases/$(database)/documents/paymentRequests/$(refCode)).data.status == 'approved'
+        && get(/databases/$(database)/documents/paymentRequests/$(refCode)).data.customerSubmitted == false
+        && !exists(/databases/$(database)/documents/customerDetails/$(refCode));
+      allow update, delete: if false;
+    }
+
+    // 6. Immutable Approved Tickets (doc ID IS the unique ticket number)
+    match /approvedTickets/{ticketNumber} {
+      allow get: if isAdmin() && isValidTicketNumber(ticketNumber);
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidTicketNumber(ticketNumber)
+        && isValidApprovedTicket(incoming(), ticketNumber)
+        && !exists(/databases/$(database)/documents/approvedTickets/$(ticketNumber))
+        && exists(/databases/$(database)/documents/paymentRequests/$(incoming().refCode));
+      allow update, delete: if false;
+    }
+
+    // 7. Immutable Public Draw History (no phone numbers, addresses, or Transaction IDs)
+    match /drawHistory/{drawId} {
+      allow get: if isValidId(drawId);
+      allow list: if request.query.limit != null && request.query.limit <= 50;
+      allow create: if isAdmin()
+        && isValidId(drawId)
+        && isValidDrawRecord(incoming(), drawId)
+        && !exists(/databases/$(database)/documents/drawHistory/$(drawId));
+      allow update, delete: if false;
+    }
+  }
+}

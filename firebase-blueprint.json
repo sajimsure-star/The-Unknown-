@@ -1,0 +1,345 @@
+{
+  "entities": {
+    "LotteryConfig": {
+      "title": "LotteryConfig",
+      "description": "Public non-sensitive campaign configuration, countdown window, ticket count, and official winner announcement.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 100
+        },
+        "prizeOption": {
+          "type": "string",
+          "enum": ["iphone_17", "oneplus"]
+        },
+        "prizeLabel": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 80
+        },
+        "ticketPriceBdt": {
+          "type": "integer"
+        },
+        "nagadNumber": {
+          "type": "string",
+          "pattern": "^01982796538$"
+        },
+        "salesEnabled": {
+          "type": "boolean"
+        },
+        "legalVerified": {
+          "type": "boolean"
+        },
+        "startAtMs": {
+          "type": "integer"
+        },
+        "endAtMs": {
+          "type": "integer"
+        },
+        "approvedTicketsCount": {
+          "type": "integer"
+        },
+        "participantsCount": {
+          "type": "integer"
+        },
+        "winnerAnnounced": {
+          "type": "boolean"
+        },
+        "winningTicketNumber": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "winnerDisplayName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "drawId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "drawnAtMs": {
+          "type": "integer"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "title",
+        "prizeOption",
+        "prizeLabel",
+        "ticketPriceBdt",
+        "nagadNumber",
+        "salesEnabled",
+        "legalVerified",
+        "startAtMs",
+        "endAtMs",
+        "approvedTicketsCount",
+        "participantsCount",
+        "winnerAnnounced",
+        "winningTicketNumber",
+        "winnerDisplayName",
+        "drawId",
+        "drawnAtMs",
+        "updatedAt"
+      ]
+    },
+    "AdminStats": {
+      "title": "AdminStats",
+      "description": "Private admin-only financial and order totals.",
+      "type": "object",
+      "properties": {
+        "totalCollectedBdt": {
+          "type": "integer"
+        },
+        "approvedOrdersCount": {
+          "type": "integer"
+        },
+        "pendingOrdersCount": {
+          "type": "integer"
+        },
+        "rejectedOrdersCount": {
+          "type": "integer"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "totalCollectedBdt",
+        "approvedOrdersCount",
+        "pendingOrdersCount",
+        "rejectedOrdersCount",
+        "updatedAt"
+      ]
+    },
+    "PaymentRequest": {
+      "title": "PaymentRequest",
+      "description": "Nagad payment submission linked by unguessable refCode. Contains no customer phone or address.",
+      "type": "object",
+      "properties": {
+        "refCode": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{8,32}$"
+        },
+        "nagadTxnId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9]{6,24}$"
+        },
+        "nagadTxnIdNormalized": {
+          "type": "string",
+          "pattern": "^[A-Z0-9]{6,24}$"
+        },
+        "ticketQty": {
+          "type": "integer"
+        },
+        "amountBdt": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"]
+        },
+        "ticketNumbers": {
+          "type": "array"
+        },
+        "customerSubmitted": {
+          "type": "boolean"
+        },
+        "rejectionReason": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "submittedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "approvedAtMs": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "refCode",
+        "nagadTxnId",
+        "nagadTxnIdNormalized",
+        "ticketQty",
+        "amountBdt",
+        "status",
+        "ticketNumbers",
+        "customerSubmitted",
+        "rejectionReason",
+        "submittedAt",
+        "updatedAt",
+        "approvedAtMs"
+      ]
+    },
+    "UsedTxnId": {
+      "title": "UsedTxnId",
+      "description": "Immutable registry guaranteeing each Nagad Transaction ID can be submitted only once.",
+      "type": "object",
+      "properties": {
+        "refCode": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{8,32}$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["refCode", "createdAt"]
+    },
+    "CustomerDetail": {
+      "title": "CustomerDetail",
+      "description": "Strictly private PII submitted only after payment approval. Readable solely by the authorized Admin.",
+      "type": "object",
+      "properties": {
+        "refCode": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{8,32}$"
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "mobileNumber": {
+          "type": "string",
+          "pattern": "^[0-9+\\-\\s]{7,20}$"
+        },
+        "deliveryAddress": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 400
+        },
+        "submittedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "refCode",
+        "fullName",
+        "mobileNumber",
+        "deliveryAddress",
+        "submittedAt"
+      ]
+    },
+    "ApprovedTicket": {
+      "title": "ApprovedTicket",
+      "description": "Immutable unique approved ticket record indexed by its unique ticketNumber.",
+      "type": "object",
+      "properties": {
+        "ticketNumber": {
+          "type": "string",
+          "pattern": "^[A-Z0-9_-]{8,32}$"
+        },
+        "refCode": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{8,32}$"
+        },
+        "issuedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ticketNumber", "refCode", "issuedAt"]
+    },
+    "DrawRecord": {
+      "title": "DrawRecord",
+      "description": "Immutable public verifiable draw history record containing zero private PII.",
+      "type": "object",
+      "properties": {
+        "drawId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{8,64}$"
+        },
+        "prizeOption": {
+          "type": "string",
+          "enum": ["iphone_17", "oneplus"]
+        },
+        "prizeLabel": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 80
+        },
+        "winningTicketNumber": {
+          "type": "string",
+          "pattern": "^[A-Z0-9_-]{8,32}$"
+        },
+        "winnerDisplayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "totalApprovedTickets": {
+          "type": "integer"
+        },
+        "totalParticipants": {
+          "type": "integer"
+        },
+        "randomSeedHash": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "drawnAtMs": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "drawId",
+        "prizeOption",
+        "prizeLabel",
+        "winningTicketNumber",
+        "winnerDisplayName",
+        "totalApprovedTickets",
+        "totalParticipants",
+        "randomSeedHash",
+        "drawnAtMs",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/lotteryConfig/{configId}": {
+      "schema": { "$ref": "#/entities/LotteryConfig" },
+      "description": "Singleton public campaign config document at /lotteryConfig/current."
+    },
+    "/adminStats/{statsId}": {
+      "schema": { "$ref": "#/entities/AdminStats" },
+      "description": "Singleton private admin revenue and order summary at /adminStats/summary."
+    },
+    "/paymentRequests/{refCode}": {
+      "schema": { "$ref": "#/entities/PaymentRequest" },
+      "description": "Manual Nagad payment requests submitted by visitors and verified by the Admin."
+    },
+    "/usedTxnIds/{txnId}": {
+      "schema": { "$ref": "#/entities/UsedTxnId" },
+      "description": "Immutable uniqueness index blocking duplicate Nagad Transaction IDs."
+    },
+    "/customerDetails/{refCode}": {
+      "schema": { "$ref": "#/entities/CustomerDetail" },
+      "description": "Strictly isolated PII submitted post-approval; readable solely by the Admin."
+    },
+    "/approvedTickets/{ticketNumber}": {
+      "schema": { "$ref": "#/entities/ApprovedTicket" },
+      "description": "Immutable approved ticket records enforcing unique ticket numbers."
+    },
+    "/drawHistory/{drawId}": {
+      "schema": { "$ref": "#/entities/DrawRecord" },
+      "description": "Immutable public draw result and transparency log."
+    }
+  }
+}

@@ -5,6 +5,10 @@ import { VideoPlayerModal } from './components/VideoPlayerModal';
 import { AdsterraSection, SponsoredLinkCard } from './components/AdsterraAds';
 import { ShareWebsiteButton } from './components/ShareWebsite';
 import { ContentProtection } from './components/ContentProtection';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { LuckyDrawSection } from './components/LuckyDrawSection';
+import { AdminDashboardModal } from './components/AdminDashboardModal';
+import { testConnection } from './lib/firebase';
 import { CORRIDOR_BACKDROP, HAUNTED_DOORS, type HauntedDoor } from './data/doors';
 import { horrorAudio } from './utils/horrorAudio';
 import {
@@ -25,6 +29,34 @@ export default function App() {
   const [globalLock, setGlobalLock] = useState<GlobalDoorLock | null>(() =>
     loadActiveGlobalLock(Date.now()),
   );
+  const [adminOpen, setAdminOpen] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    const params = new URLSearchParams(window.location.search);
+    return window.location.hash === '#admin' || params.get('admin') === '1';
+  });
+
+  // Boot Firestore connectivity check and watch for private #admin / ?admin=1 trigger
+  useEffect(() => {
+    void testConnection();
+    const checkAdminRoute = () => {
+      const params = new URLSearchParams(window.location.search);
+      setAdminOpen(window.location.hash === '#admin' || params.get('admin') === '1');
+    };
+    window.addEventListener('hashchange', checkAdminRoute);
+    return () => window.removeEventListener('hashchange', checkAdminRoute);
+  }, []);
+
+  const handleCloseAdmin = useCallback(() => {
+    setAdminOpen(false);
+    try {
+      const url = new URL(window.location.href);
+      if (url.hash === '#admin') url.hash = '';
+      if (url.searchParams.has('admin')) url.searchParams.delete('admin');
+      window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+    } catch {
+      // Ignore history errors
+    }
+  }, []);
 
   const isGlobalLocked = globalLock !== null && globalLock.expiresAt > now;
   const globalRemainingMs = isGlobalLocked && globalLock ? globalLock.expiresAt - now : 0;
@@ -182,6 +214,9 @@ export default function App() {
           <a href="#doors" className="hover:text-[#f2eae6] transition-colors whitespace-nowrap shrink-0">
             The Five Doors
           </a>
+          <a href="#lucky-draw" className="hover:text-[#f2eae6] transition-colors whitespace-nowrap shrink-0">
+            Lucky Draw
+          </a>
         </nav>
 
         <button
@@ -249,6 +284,11 @@ export default function App() {
           </div>
         </section>
 
+        {/* THE UNKNOWN – Lucky Mobile Draw Section */}
+        <ErrorBoundary fallbackTitle="Lucky Mobile Draw Unavailable">
+          <LuckyDrawSection />
+        </ErrorBoundary>
+
         {/* Dedicated Responsive Adsterra Integration Section */}
         <AdsterraSection />
       </main>
@@ -261,6 +301,13 @@ export default function App() {
 
       {/* Fullscreen Embedded Video Player Overlay */}
       {activeDoor && <VideoPlayerModal door={activeDoor} onClose={handleClosePlayer} />}
+
+      {/* Private Administrator Dashboard (only accessible via #admin or ?admin=1) */}
+      {adminOpen && (
+        <ErrorBoundary fallbackTitle="Admin Dashboard Unavailable">
+          <AdminDashboardModal onClose={handleCloseAdmin} />
+        </ErrorBoundary>
+      )}
 
       {/* Client-Side Copy & Visibility Privacy Protection */}
       <ContentProtection />
