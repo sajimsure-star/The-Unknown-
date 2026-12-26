@@ -8,7 +8,8 @@ import { ContentProtection } from './components/ContentProtection';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LuckyDrawSection } from './components/LuckyDrawSection';
 import { AdminDashboardModal } from './components/AdminDashboardModal';
-import { subscribeAdminInitialized, testConnection } from './lib/firebase';
+import { testConnection } from './lib/firebase';
+import { subscribeAdminLoginSwitch } from './lib/adminSwitchClient';
 import { CORRIDOR_BACKDROP, HAUNTED_DOORS, type HauntedDoor } from './data/doors';
 import { horrorAudio } from './utils/horrorAudio';
 import {
@@ -29,7 +30,7 @@ export default function App() {
   const [globalLock, setGlobalLock] = useState<GlobalDoorLock | null>(() =>
     loadActiveGlobalLock(Date.now()),
   );
-  const [adminInitStatus, setAdminInitStatus] = useState<'loading' | 'uninitialized' | 'initialized'>('loading');
+  const [adminSwitchStatus, setAdminSwitchStatus] = useState<'loading' | 'visible' | 'hidden'>('loading');
   const [adminOpen, setAdminOpen] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     const params = new URLSearchParams(window.location.search);
@@ -41,17 +42,17 @@ export default function App() {
     );
   });
 
-  // Boot Firestore connectivity check, subscribe to backend admin initialization status,
+  // Boot Firestore connectivity check, subscribe to backend email-controlled Admin Sign-In switch,
   // and watch for private /admin, #admin, or ?admin=1 login routes
   useEffect(() => {
     void testConnection();
-    const unsubAdminInit = subscribeAdminInitialized(
-      (initialized) => {
-        setAdminInitStatus(initialized ? 'initialized' : 'uninitialized');
+    const unsubSwitch = subscribeAdminLoginSwitch(
+      (enabled) => {
+        setAdminSwitchStatus(enabled ? 'visible' : 'hidden');
       },
       () => {
-        // Fail closed on read error so login buttons stay hidden from public visitors
-        setAdminInitStatus('initialized');
+        // Fail closed on error so login buttons stay hidden from public visitors
+        setAdminSwitchStatus('hidden');
       },
     );
 
@@ -68,7 +69,7 @@ export default function App() {
     window.addEventListener('hashchange', checkAdminRoute);
     window.addEventListener('popstate', checkAdminRoute);
     return () => {
-      unsubAdminInit();
+      unsubSwitch();
       window.removeEventListener('hashchange', checkAdminRoute);
       window.removeEventListener('popstate', checkAdminRoute);
     };
@@ -250,7 +251,7 @@ export default function App() {
         </nav>
 
         <div className="flex items-center gap-3 shrink-0">
-          {adminInitStatus === 'uninitialized' && (
+          {adminSwitchStatus === 'visible' && (
             <button
               type="button"
               onClick={() => setAdminOpen(true)}

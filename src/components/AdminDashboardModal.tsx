@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   Lock,
   LogOut,
+  Mail,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
@@ -26,6 +27,13 @@ import {
   ensureAdminInitializedInBackend,
   googleProvider,
 } from '../lib/firebase';
+import {
+  fetchAdminSwitchInfo,
+  notifyAdminAutoHide,
+  sendAdminControlEmail,
+  setAdminSwitchStatus,
+  type AdminSwitchInfo,
+} from '../lib/adminSwitchClient';
 import {
   approvePaymentRequest,
   executeOfficialDraw,
@@ -101,6 +109,11 @@ export function AdminDashboardModal({ onClose }: AdminDashboardModalProps) {
   const [endInput, setEndInput] = useState('');
   const [savingSettings, setSavingSettings] = useState(false);
 
+  // Email-controlled Admin Sign-In visibility switch state
+  const [switchInfo, setSwitchInfo] = useState<AdminSwitchInfo | null>(null);
+  const [switchBusy, setSwitchBusy] = useState(false);
+  const [sendingEmail, setSendingEmail] = useState(false);
+
   const isAuthorized = Boolean(
     user &&
       user.emailVerified === true &&
@@ -124,7 +137,10 @@ export function AdminDashboardModal({ onClose }: AdminDashboardModalProps) {
           setAuthReady(true);
           return;
         }
-        await ensureAdminInitializedInBackend();
+        await Promise.all([
+          ensureAdminInitializedInBackend(),
+          notifyAdminAutoHide(),
+        ]);
       }
       setUser(nextUser);
       setAuthReady(true);
@@ -137,8 +153,12 @@ export function AdminDashboardModal({ onClose }: AdminDashboardModalProps) {
     setLoadingData(true);
     setActionError('');
     try {
-      const next = await fetchAdminDashboardData();
+      const [next, nextSwitch] = await Promise.all([
+        fetchAdminDashboardData(),
+        fetchAdminSwitchInfo().catch(() => null),
+      ]);
       setData(next);
+      if (nextSwitch) setSwitchInfo(nextSwitch);
       setPrizeOption(next.config.prizeOption);
       setLegalVerified(next.config.legalVerified);
       setSalesEnabled(next.config.salesEnabled);
@@ -175,7 +195,12 @@ export function AdminDashboardModal({ onClose }: AdminDashboardModalProps) {
         );
         return;
       }
-      await ensureAdminInitializedInBackend();
+      await Promise.all([
+        ensureAdminInitializedInBackend(),
+        notifyAdminAutoHide(),
+      ]);
+      const refreshed = await fetchAdminSwitchInfo().catch(() => null);
+      if (refreshed) setSwitchInfo(refreshed);
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       if (msg.includes('popup-closed-by-user')) {
@@ -191,8 +216,57 @@ export function AdminDashboardModal({ onClose }: AdminDashboardModalProps) {
   const handleSignOut = async () => {
     await signOut(auth);
     setData(null);
+    setSwitchInfo(null);
     setActionSuccess('');
     setActionError('');
+  };
+
+  const handleToggleSwitch = async (nextEnabled: boolean) => {
+    setActionError('');
+    setActionSuccess('');
+    setSwitchBusy(true);
+    try {
+      const updated = await setAdminSwitchStatus(nextEnabled);
+      setSwitchInfo((prev) =>
+        prev
+          ? { ...prev, enabled: updated.enabled, updatedAt: updated.updatedAt }
+          : {
+              enabled: updated.enabled,
+              updatedAt: updated.updatedAt,
+              emailConfigured: false,
+              emailProvider: 'Resend',
+            },
+      );
+      setActionSuccess(
+        nextEnabled
+          ? 'Public Admin Sign-In button turned ON live for all visitors.'
+          : 'Public Admin Sign-In button turned OFF and hidden from all visitors.',
+      );
+    } catch (error) {
+      setActionError(
+        error instanceof Error ? error.message : 'Failed to update Admin Sign-In switch.',
+      );
+    } finally {
+      setSwitchBusy(false);
+    }
+  };
+
+  const handleSendControlEmail = async () => {
+    setActionError('');
+    setActionSuccess('');
+    setSendingEmail(true);
+    try {
+      const res = await sendAdminControlEmail();
+      setActionSuccess(
+        `Private TURN ON / TURN OFF control links sent to ${AUTHORIZED_ADMIN_EMAIL} (expires in ${res.expiresInMinutes ?? 30} minutes, single-use).`,
+      );
+    } catch (error) {
+      setActionError(
+        error instanceof Error ? error.message : 'Could not send control email.',
+      );
+    } finally {
+      setSendingEmail(false);
+    }
   };
 
   const liveCounts = useMemo(() => {
@@ -765,6 +839,63 @@ export function AdminDashboardModal({ onClose }: AdminDashboardModalProps) {
               {/* CAMPAIGN SETTINGS TAB */}
               {activeTab === 'settings' && data && (
                 <div className="max-w-2xl space-y-5">
+                  {/* Email-Controlled Admin Sign-In Visibility Switch */}
+                  <div className="space-y-3 border border-[#5a1c22] bg-[#120709] p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <h3 className="font-[family-name:var(--font-display)] text-sm font-bold uppercase tracking-[0.12em] text-white">
+                          Public Admin Sign-In Button Switch
+                        </h3>
+                        <p className="mt-0.5 text-xs text-[#b5a9a4]">
+                          Automatically turns OFF whenever you complete Google Admin login.
+                        </p>
+                      </div>
+                      <span
+                        className={`border px-2.5 py-1 text-[11px] font-bold uppercase tracking-[0.14em] ${
+                          switchInfo?.enabled
+                            ? 'border-[#4ade80] bg-[#0b2a17] text-[#bbf7d0]'
+                            : 'border-[#731820] bg-[#21090c] text-[#ff9da3]'
+                        }`}
+                      >
+                        {switchInfo === null ? 'Syncing' : switchInfo.enabled ? 'Visible' : 'Hidden'}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <button
+                        type="button"
+                        disabled={switchBusy || switchInfo?.enabled === true}
+                        onClick={() => void handleToggleSwitch(true)}
+                        className="min-h-[36px] border border-[#2d7a4a] bg-[#0c2e19] px-4 text-xs font-bold uppercase tracking-[0.12em] text-[#bbf7d0] hover:bg-[#14532d] cursor-pointer disabled:opacity-45"
+                      >
+                        Turn ON
+                      </button>
+                      <button
+                        type="button"
+                        disabled={switchBusy || switchInfo?.enabled === false}
+                        onClick={() => void handleToggleSwitch(false)}
+                        className="min-h-[36px] border border-[#8a1e27] bg-[#2a0b0f] px-4 text-xs font-bold uppercase tracking-[0.12em] text-[#ff9da3] hover:bg-[#471117] cursor-pointer disabled:opacity-45"
+                      >
+                        Turn OFF
+                      </button>
+                      <button
+                        type="button"
+                        disabled={sendingEmail}
+                        onClick={() => void handleSendControlEmail()}
+                        className="inline-flex min-h-[36px] items-center gap-1.5 border border-[#5f2228] bg-[#1a0a0d] px-4 text-xs font-semibold uppercase tracking-[0.1em] text-[#f0e3de] hover:border-[#e01b24] cursor-pointer disabled:opacity-50"
+                      >
+                        <Mail className="h-3.5 w-3.5 text-[#e04850]" aria-hidden="true" />
+                        <span>{sendingEmail ? 'Sending...' : 'Send Control Email'}</span>
+                      </button>
+                    </div>
+
+                    {switchInfo && !switchInfo.emailConfigured && (
+                      <p className="text-xs text-[#fbbf24]">
+                        Email delivery is not yet configured. Add valid <code>RESEND_API_KEY</code> and <code>EMAIL_FROM</code> secrets on the server to send private TURN ON / TURN OFF email links.
+                      </p>
+                    )}
+                  </div>
+
                   {data.config.winnerAnnounced && (
                     <div className="border border-[#8a1e27] bg-[#21090c] p-4 text-sm text-[#ff9da3]">
                       The official winner has already been announced. Prize, dates, and winning draw records are permanently locked.
