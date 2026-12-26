@@ -365,36 +365,44 @@ export function LuckyDrawSection() {
 
       {/* Prize Showcase Grid */}
       <div className="mt-9 grid grid-cols-1 gap-6 md:grid-cols-2">
-        {/* iPhone 17 Card */}
+        {/* Apple iPhone 17 Card */}
         <article
           className={`group relative overflow-hidden border bg-[#0e0708]/95 transition-colors ${
-            config.prizeOption === 'iphone_17'
-              ? 'border-[#b91c25] shadow-[0_0_32px_rgba(185,28,37,0.18)]'
+            config.winnerAnnounced && config.prizeOption === 'iphone_17'
+              ? 'border-[#b91c25] shadow-[0_0_32px_rgba(185,28,37,0.28)]'
               : 'border-[#331417]'
           }`}
         >
           <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#050304]">
             <img
               src={iphone17Img}
-              alt="iPhone 17 Prize Smartphone"
+              alt="Apple iPhone 17 Prize Smartphone"
               referrerPolicy="no-referrer"
               loading="lazy"
               className="h-full w-full object-cover object-center transition-transform duration-700 group-hover:scale-[1.03]"
             />
             <div className="absolute inset-0 bg-gradient-to-t from-[#0b0506] via-transparent to-transparent" />
-            {config.prizeOption === 'iphone_17' && (
-              <div className="absolute left-4 top-4 border border-[#ff4d57]/80 bg-[#1a0507]/95 px-3 py-1 font-[family-name:var(--font-display)] text-[11px] font-bold uppercase tracking-[0.16em] text-[#ff737a]">
-                Official Announced Prize
-              </div>
-            )}
+            <div
+              className={`absolute left-4 top-4 border px-3 py-1 font-[family-name:var(--font-display)] text-[11px] font-bold uppercase tracking-[0.16em] ${
+                config.winnerAnnounced && config.prizeOption === 'iphone_17'
+                  ? 'border-[#4ade80] bg-[#0b2a17]/95 text-[#bbf7d0]'
+                  : 'border-[#7a242c] bg-[#1a0507]/92 text-[#f0d8d5]'
+              }`}
+            >
+              {config.winnerAnnounced
+                ? config.prizeOption === 'iphone_17'
+                  ? 'Winning Prize Selected'
+                  : 'Eligible Prize Pool'
+                : '50% Random Chance'}
+            </div>
           </div>
           <div className="flex items-end justify-between gap-4 p-5">
             <div>
               <h3 className="font-[family-name:var(--font-display)] text-xl font-bold tracking-[0.08em] text-[#f4ebe7]">
-                iPhone 17
+                Apple iPhone 17
               </h3>
               <p className="mt-1 text-sm text-[#b9aea8]">
-                Flagship Apple smartphone prize option.
+                Automatically eligible with equal 50/50 selection chance.
               </p>
             </div>
             <span className="font-[family-name:var(--font-display)] text-sm font-semibold uppercase tracking-[0.1em] text-[#e8d2d0] tabular-nums whitespace-nowrap">
@@ -403,36 +411,44 @@ export function LuckyDrawSection() {
           </div>
         </article>
 
-        {/* OnePlus Smartphone Card */}
+        {/* OnePlus Android Phone Card */}
         <article
           className={`group relative overflow-hidden border bg-[#0e0708]/95 transition-colors ${
-            config.prizeOption === 'oneplus'
-              ? 'border-[#b91c25] shadow-[0_0_32px_rgba(185,28,37,0.18)]'
+            config.winnerAnnounced && config.prizeOption === 'oneplus'
+              ? 'border-[#b91c25] shadow-[0_0_32px_rgba(185,28,37,0.28)]'
               : 'border-[#331417]'
           }`}
         >
           <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#050304]">
             <img
               src={oneplusImg}
-              alt="OnePlus Smartphone Prize"
+              alt="OnePlus Android Phone Prize"
               referrerPolicy="no-referrer"
               loading="lazy"
               className="h-full w-full object-cover object-center transition-transform duration-700 group-hover:scale-[1.03]"
             />
             <div className="absolute inset-0 bg-gradient-to-t from-[#0b0506] via-transparent to-transparent" />
-            {config.prizeOption === 'oneplus' && (
-              <div className="absolute left-4 top-4 border border-[#ff4d57]/80 bg-[#1a0507]/95 px-3 py-1 font-[family-name:var(--font-display)] text-[11px] font-bold uppercase tracking-[0.16em] text-[#ff737a]">
-                Official Announced Prize
-              </div>
-            )}
+            <div
+              className={`absolute left-4 top-4 border px-3 py-1 font-[family-name:var(--font-display)] text-[11px] font-bold uppercase tracking-[0.16em] ${
+                config.winnerAnnounced && config.prizeOption === 'oneplus'
+                  ? 'border-[#4ade80] bg-[#0b2a17]/95 text-[#bbf7d0]'
+                  : 'border-[#7a242c] bg-[#1a0507]/92 text-[#f0d8d5]'
+              }`}
+            >
+              {config.winnerAnnounced
+                ? config.prizeOption === 'oneplus'
+                  ? 'Winning Prize Selected'
+                  : 'Eligible Prize Pool'
+                : '50% Random Chance'}
+            </div>
           </div>
           <div className="flex items-end justify-between gap-4 p-5">
             <div>
               <h3 className="font-[family-name:var(--font-display)] text-xl font-bold tracking-[0.08em] text-[#f4ebe7]">
-                OnePlus Smartphone
+                OnePlus Android Phone
               </h3>
               <p className="mt-1 text-sm text-[#b9aea8]">
-                Flagship OnePlus smartphone prize option.
+                Automatically eligible with equal 50/50 selection chance.
               </p>
             </div>
             <span className="font-[family-name:var(--font-display)] text-sm font-semibold uppercase tracking-[0.1em] text-[#e8d2d0] tabular-nums whitespace-nowrap">
@@ -442,7 +458,7 @@ export function LuckyDrawSection() {
         </article>
       </div>
 
-      {/* Live Metrics + Announced Prize Strip */}
+      {/* Live Metrics + Random Prize Strip */}
       <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div className="border border-[#38161a] bg-[#0e0607]/90 p-5 text-center">
           <Ticket className="mx-auto h-5 w-5 text-[#e04850]" aria-hidden="true" />
@@ -467,10 +483,12 @@ export function LuckyDrawSection() {
         <div className="border border-[#38161a] bg-[#0e0607]/90 p-5 text-center">
           <Trophy className="mx-auto h-5 w-5 text-[#e04850]" aria-hidden="true" />
           <p className="mt-2 font-[family-name:var(--font-display)] text-xs uppercase tracking-[0.16em] text-[#afa39e]">
-            Ticket Price & Prize
+            {config.winnerAnnounced ? 'Selected Prize' : 'Ticket Price & Prize'}
           </p>
-          <p className="mt-1 font-[family-name:var(--font-display)] text-xl font-bold text-[#f6eeea]">
-            {TICKET_PRICE_BDT} BDT · {config.prizeLabel || PRIZE_LABELS[config.prizeOption]}
+          <p className="mt-1 font-[family-name:var(--font-display)] text-lg font-bold text-[#f6eeea]">
+            {config.winnerAnnounced
+              ? config.prizeLabel || PRIZE_LABELS[config.prizeOption]
+              : `${TICKET_PRICE_BDT} BDT · 1 Random Phone`}
           </p>
         </div>
       </div>
@@ -810,25 +828,37 @@ export function LuckyDrawSection() {
         </div>
 
         {config.winnerAnnounced ? (
-          <div className="mt-5 border border-[#b91c25] bg-[#160709] p-6 text-center">
-            <p className="font-[family-name:var(--font-display)] text-xs font-semibold uppercase tracking-[0.22em] text-[#ff7078]">
-              Official Winning Ticket — {config.prizeLabel}
-            </p>
-            <p className="mt-2 font-mono text-2xl font-black tracking-[0.12em] text-white sm:text-3xl">
-              {config.winningTicketNumber}
-            </p>
-            <p className="mt-2 text-lg text-[#f0e5e0]">
-              Winner: <strong className="font-semibold text-white">{config.winnerDisplayName}</strong>
-            </p>
-            {config.drawnAtMs > 0 && (
-              <p className="mt-1 text-xs uppercase tracking-[0.14em] text-[#b3a6a1]">
-                Drawn on {formatDateTimeDisplay(config.drawnAtMs)}
+          <div className="mt-5 grid grid-cols-1 items-center gap-6 border border-[#b91c25] bg-[#160709] p-6 md:grid-cols-[240px_1fr]">
+            <div className="overflow-hidden border border-[#5c1e24] bg-[#060304]">
+              <img
+                src={config.prizeOption === 'oneplus' ? oneplusImg : iphone17Img}
+                alt={config.prizeLabel || PRIZE_LABELS[config.prizeOption]}
+                referrerPolicy="no-referrer"
+                className="aspect-[4/3] w-full object-cover object-center"
+              />
+            </div>
+            <div className="text-center md:text-left">
+              <p className="font-[family-name:var(--font-display)] text-xs font-semibold uppercase tracking-[0.22em] text-[#4ade80]">
+                Automatically Selected Winning Prize — {config.prizeLabel || PRIZE_LABELS[config.prizeOption]}
               </p>
-            )}
+              <p className="mt-2 font-mono text-2xl font-black tracking-[0.12em] text-white sm:text-3xl">
+                {config.winningTicketNumber}
+              </p>
+              <p className="mt-2 text-lg text-[#f0e5e0]">
+                Winner: <strong className="font-semibold text-white">{config.winnerDisplayName}</strong>
+              </p>
+              {config.drawnAtMs > 0 && (
+                <p className="mt-1.5 text-xs uppercase tracking-[0.14em] text-[#b3a6a1]">
+                  Official Draw Date &amp; Time: {formatDateTimeDisplay(config.drawnAtMs)}
+                </p>
+              )}
+            </div>
           </div>
         ) : (
           <p className="mt-4 text-sm leading-relaxed text-[#c4b8b2]">
-            No winner has been announced yet. Once the official campaign end date passes, one eligible approved ticket will be selected using cryptographically strong randomness and published permanently here with zero personal phone numbers, addresses, or transaction IDs exposed.
+            No winner has been announced yet. Once the official one-year campaign ends, our backend server automatically selects{' '}
+            <strong className="text-[#f4ebe7]">one eligible winning ticket</strong> and{' '}
+            <strong className="text-[#f4ebe7]">one smartphone prize</strong> (equal 50/50 random chance between Apple iPhone 17 and OnePlus Android Phone) using cryptographically strong randomness. Administrators cannot choose or alter the winning ticket or prize.
           </p>
         )}
 
@@ -900,13 +930,13 @@ export function LuckyDrawSection() {
               <strong className="text-[#f2e8e4]">Eligibility:</strong> Participants must be legally eligible under applicable local laws to enter promotional mobile draws and must provide accurate name, mobile number, and full delivery address after ticket approval for prize handover.
             </p>
             <p>
-              <strong className="text-[#f2e8e4]">Prize Details:</strong> The officially announced prize for this campaign is either an <strong>iPhone 17</strong> or a <strong>OnePlus Smartphone</strong>, announced clearly before sales open. No prize substitutions occur after tickets go on sale.
+              <strong className="text-[#f2e8e4]">Prize Details:</strong> Each campaign awards exactly <strong>ONE smartphone prize</strong> to <strong>ONE winning ticket holder</strong>. When the official one-year period ends, the server automatically and randomly chooses between an <strong>Apple iPhone 17</strong> and a <strong>OnePlus Android Phone</strong> with an equal 50/50 chance. No administrator can manually select or modify the prize.
             </p>
             <p>
               <strong className="text-[#f2e8e4]">Payment &amp; Verification:</strong> Ticket price is 10 BDT per ticket. Only <strong>Nagad ({NAGAD_NUMBER})</strong> is accepted. Every submission is manually verified by the organizer before unique random ticket numbers are issued. Duplicate or invalid Transaction IDs are automatically blocked and rejected.
             </p>
             <p>
-              <strong className="text-[#f2e8e4]">Winner Selection:</strong> After the campaign end date, one eligible approved ticket is drawn using cryptographically strong, unbiased randomness (<code className="font-mono text-xs">crypto.getRandomValues</code>). The winning ticket number, winner name, timestamp, and SHA-256 verification hash are stored permanently and cannot be altered.
+              <strong className="text-[#f2e8e4]">Winner Selection:</strong> After the campaign end date, both the winning ticket and the winning smartphone prize are chosen using cryptographically strong, unbiased server-side randomness (<code className="font-mono text-xs">crypto.randomInt</code>). The winning ticket number, winner name, selected prize, timestamp, and SHA-256 verification hash are stored permanently and cannot be altered.
             </p>
             <p>
               <strong className="text-[#f2e8e4]">Refund Policy:</strong> Rejected requests caused by incorrect/unverified Transaction IDs do not receive tickets. If a campaign is legally required to cancel prior to the draw, approved ticket holders will be contacted via their registered mobile number for a full refund.

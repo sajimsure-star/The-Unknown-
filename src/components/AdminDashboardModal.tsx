@@ -35,14 +35,12 @@ import {
   approvePaymentRequest,
   executeOfficialDraw,
   fetchAdminDashboardData,
-  PRIZE_LABELS,
   rejectPaymentRequest,
   syncServerTimeOffset,
   updateCampaignSettings,
   type AdminDashboardData,
   type PaymentRequest,
   type PaymentStatus,
-  type PrizeOption,
 } from '../services/lotteryService';
 
 interface AdminDashboardModalProps {
@@ -98,8 +96,7 @@ export function AdminDashboardModal({ onClose }: AdminDashboardModalProps) {
   const [rejectReason, setRejectReason] = useState('');
   const [confirmDrawOpen, setConfirmDrawOpen] = useState(false);
 
-  // Settings form state
-  const [prizeOption, setPrizeOption] = useState<PrizeOption>('iphone_17');
+  // Settings form state (prize selection is automatic server-side 50/50 random; never editable by Admin)
   const [legalVerified, setLegalVerified] = useState(false);
   const [salesEnabled, setSalesEnabled] = useState(false);
   const [startInput, setStartInput] = useState('');
@@ -155,7 +152,6 @@ export function AdminDashboardModal({ onClose }: AdminDashboardModalProps) {
       ]);
       setData(next);
       if (nextStatus) setAdminSignInVisible(nextStatus.admin_signin_visible);
-      setPrizeOption(next.config.prizeOption);
       setLegalVerified(next.config.legalVerified);
       setSalesEnabled(next.config.salesEnabled);
       setStartInput(toDateTimeLocalValue(next.config.startAtMs));
@@ -297,7 +293,6 @@ export function AdminDashboardModal({ onClose }: AdminDashboardModalProps) {
         throw new Error('Please choose valid start and final draw dates.');
       }
       await updateCampaignSettings({
-        prizeOption,
         legalVerified,
         salesEnabled,
         startAtMs,
@@ -859,23 +854,17 @@ export function AdminDashboardModal({ onClose }: AdminDashboardModalProps) {
                     </div>
                   )}
 
-                  <div>
-                    <label
-                      htmlFor="admin-prize-select"
-                      className="block text-xs font-semibold uppercase tracking-[0.14em] text-[#d6c9c4]"
-                    >
-                      Announced Campaign Prize
-                    </label>
-                    <select
-                      id="admin-prize-select"
-                      disabled={data.config.winnerAnnounced}
-                      value={prizeOption}
-                      onChange={(e) => setPrizeOption(e.target.value as PrizeOption)}
-                      className="mt-2 min-h-[42px] w-full border border-[#4a1e23] bg-[#060304] px-3 text-sm text-white focus:border-[#c81e28] focus:outline-none disabled:opacity-60"
-                    >
-                      <option value="iphone_17">{PRIZE_LABELS.iphone_17}</option>
-                      <option value="oneplus">{PRIZE_LABELS.oneplus}</option>
-                    </select>
+                  <div className="border border-[#4a1e23] bg-[#130709] p-4">
+                    <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#e0c8c4]">
+                      Prize Selection (Automatic &amp; Locked)
+                    </p>
+                    <p className="mt-1.5 text-sm leading-relaxed text-[#cfc2bd]">
+                      When the lottery ends, the server automatically and randomly selects{' '}
+                      <strong className="text-white">one winning ticket</strong> and{' '}
+                      <strong className="text-white">one smartphone prize</strong> with an equal 50/50 chance between{' '}
+                      <strong className="text-white">Apple iPhone 17</strong> and{' '}
+                      <strong className="text-white">OnePlus Android Phone</strong>. Administrators cannot choose or modify the winning prize or ticket.
+                    </p>
                   </div>
 
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -974,16 +963,17 @@ export function AdminDashboardModal({ onClose }: AdminDashboardModalProps) {
                         <strong className="font-mono text-white">
                           {data.config.winningTicketNumber}
                         </strong>{' '}
-                        — Winner: <strong className="text-white">{data.config.winnerDisplayName}</strong>.
+                        — Winner: <strong className="text-white">{data.config.winnerDisplayName}</strong>{' '}
+                        — Selected Prize: <strong className="text-white">{data.config.prizeLabel}</strong>.
                       </div>
                     ) : !canExecuteDraw ? (
                       <p className="mt-3 text-xs text-[#fbbf24]">
-                        The draw button unlocks automatically after the Final Draw Date passes and at least 1 approved ticket exists.
+                        The automatic server-side draw unlocks after the Final Draw Date passes and at least 1 approved ticket exists.
                       </p>
                     ) : confirmDrawOpen ? (
                       <div className="mt-4 flex flex-wrap items-center gap-3 border border-[#8a1e27] bg-[#21090c] p-4">
                         <span className="text-sm text-[#ffccd0]">
-                          This action selects one winner permanently using cryptographic randomness and cannot be undone. Proceed?
+                          This triggers the secure server-side random draw selecting one winning ticket and one prize (Apple iPhone 17 or OnePlus Android Phone, 50/50 equal chance) permanently. Proceed?
                         </span>
                         <button
                           type="button"

@@ -193,12 +193,12 @@ service cloud.firestore {
         && incoming().participantsCount == 0;
       allow update: if isAdmin() && configId == 'current' && isValidLotteryConfig(incoming())
         && (
-          // Before a winner is announced, admin may update campaign settings, counts, or announce the draw
+          // Before a winner is announced, admin may update campaign schedule/sales/counts or commit the draw result
           (
             existing().winnerAnnounced == false
             && (
               (incoming().winnerAnnounced == false && incoming().diff(existing()).affectedKeys().hasOnly([
-                'prizeOption', 'prizeLabel', 'salesEnabled', 'legalVerified',
+                'salesEnabled', 'legalVerified',
                 'startAtMs', 'endAtMs', 'approvedTicketsCount', 'participantsCount', 'updatedAt'
               ]))
               || (
@@ -207,18 +207,22 @@ service cloud.firestore {
                 && incoming().winningTicketNumber.size() >= 8
                 && incoming().winnerDisplayName.size() >= 1
                 && incoming().drawnAtMs > 0
+                && incoming().prizeOption in ['iphone_17', 'oneplus']
                 && existsAfter(/databases/$(database)/documents/drawHistory/$(incoming().drawId))
                 && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'prizeOption', 'prizeLabel',
                   'winnerAnnounced', 'winningTicketNumber', 'winnerDisplayName',
                   'drawId', 'drawnAtMs', 'salesEnabled', 'updatedAt'
                 ])
               )
             )
           )
-          // After winner is announced, winning ticket & draw fields are permanently locked (immutable)
+          // After winner is announced, winning ticket, prize & draw fields are permanently locked (immutable)
           || (
             existing().winnerAnnounced == true
             && incoming().winnerAnnounced == true
+            && incoming().prizeOption == existing().prizeOption
+            && incoming().prizeLabel == existing().prizeLabel
             && incoming().winningTicketNumber == existing().winningTicketNumber
             && incoming().winnerDisplayName == existing().winnerDisplayName
             && incoming().drawId == existing().drawId

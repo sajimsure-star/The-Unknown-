@@ -32,8 +32,8 @@ export type PrizeOption = 'iphone_17' | 'oneplus';
 export type PaymentStatus = 'pending' | 'approved' | 'rejected';
 
 export const PRIZE_LABELS: Record<PrizeOption, string> = {
-  iphone_17: 'iPhone 17',
-  oneplus: 'OnePlus Smartphone',
+  iphone_17: 'Apple iPhone 17',
+  oneplus: 'OnePlus Android Phone',
 };
 
 export interface LotteryConfig {
@@ -536,7 +536,6 @@ export async function fetchAdminDashboardData(): Promise<AdminDashboardData> {
 }
 
 export async function updateCampaignSettings(params: {
-  prizeOption: PrizeOption;
   salesEnabled: boolean;
   legalVerified: boolean;
   startAtMs: number;
@@ -565,8 +564,6 @@ export async function updateCampaignSettings(params: {
 
   try {
     await updateDoc(doc(db, 'lotteryConfig', 'current'), {
-      prizeOption: params.prizeOption,
-      prizeLabel: PRIZE_LABELS[params.prizeOption],
       salesEnabled: params.salesEnabled,
       legalVerified: params.legalVerified,
       startAtMs: Math.round(params.startAtMs),
@@ -713,8 +710,56 @@ export async function executeOfficialDraw(
       throw new Error('No eligible approved tickets found.');
     }
 
-    const winnerIdx = secureRandomIndex(eligibleTickets.length);
-    const winningTicket = eligibleTickets[winnerIdx];
+    const ticketByNumber = new Map<string, ApprovedTicket>();
+    for (const t of eligibleTickets) {
+      ticketByNumber.set(t.ticketNumber, t);
+    }
+
+    // Request unbiased cryptographically strong selection of BOTH ticket and smartphone prize on the server
+    const currentUser = auth.currentUser;
+    if (!currentUser) {
+      throw new Error('Unauthorized: Please sign in as the administrator.');
+    }
+    const idToken = await currentUser.getIdToken();
+    const serverRes = await fetch('/api/lottery/random-draw', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({
+        eligibleTicketNumbers: eligibleTickets.map((t) => t.ticketNumber),
+        endAtMs: config.endAtMs,
+      }),
+    });
+
+    const drawResult = (await serverRes.json().catch(() => ({}))) as {
+      error?: string;
+      drawId?: string;
+      winningTicketNumber?: string;
+      prizeOption?: PrizeOption;
+      prizeLabel?: string;
+      totalApprovedTickets?: number;
+      drawnAtMs?: number;
+      randomSeedHash?: string;
+    };
+
+    if (
+      !serverRes.ok ||
+      !drawResult.drawId ||
+      !drawResult.winningTicketNumber ||
+      !drawResult.prizeOption ||
+      !drawResult.prizeLabel ||
+      !drawResult.drawnAtMs ||
+      !drawResult.randomSeedHash
+    ) {
+      throw new Error(drawResult.error || 'Server-side random draw failed. Please try again.');
+    }
+
+    const winningTicket = ticketByNumber.get(drawResult.winningTicketNumber);
+    if (!winningTicket) {
+      throw new Error('Selected winning ticket could not be matched against eligible records.');
+    }
 
     let winnerDisplayName = 'Verified Ticket Holder';
     const custSnap = await getDoc(doc(db, 'customerDetails', winningTicket.refCode));
@@ -725,30 +770,26 @@ export async function executeOfficialDraw(
       }
     }
 
-    const drawId = generateDrawId();
-    const drawnAtMs = Date.now();
-    const nonce = cryptoRandomString(16);
-    const seedPayload = `${drawId}|${winningTicket.ticketNumber}|${eligibleTickets.length}|${drawnAtMs}|${nonce}`;
-    const randomSeedHash = await computeSha256Hex(seedPayload);
-
     const record: DrawRecord = {
-      drawId,
-      prizeOption: config.prizeOption,
-      prizeLabel: config.prizeLabel,
+      drawId: drawResult.drawId,
+      prizeOption: drawResult.prizeOption,
+      prizeLabel: drawResult.prizeLabel,
       winningTicketNumber: winningTicket.ticketNumber,
       winnerDisplayName,
-      totalApprovedTickets: eligibleTickets.length,
+      totalApprovedTickets: drawResult.totalApprovedTickets ?? eligibleTickets.length,
       totalParticipants: Math.max(1, config.participantsCount),
-      randomSeedHash,
-      drawnAtMs,
+      randomSeedHash: drawResult.randomSeedHash,
+      drawnAtMs: drawResult.drawnAtMs,
     };
 
     const batch = writeBatch(db);
-    batch.set(doc(db, 'drawHistory', drawId), {
+    batch.set(doc(db, 'drawHistory', record.drawId), {
       ...record,
       createdAt: serverTimestamp(),
     });
     batch.update(doc(db, 'lotteryConfig', 'current'), {
+      prizeOption: record.prizeOption,
+      prizeLabel: record.prizeLabel,
       winnerAnnounced: true,
       winningTicketNumber: record.winningTicketNumber,
       winnerDisplayName: record.winnerDisplayName,
