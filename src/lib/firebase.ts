@@ -1,5 +1,14 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
+import {
+  browserLocalPersistence,
+  browserPopupRedirectResolver,
+  browserSessionPersistence,
+  getAuth,
+  GoogleAuthProvider,
+  indexedDBLocalPersistence,
+  initializeAuth,
+  type Auth,
+} from 'firebase/auth';
 import {
   doc,
   getDoc,
@@ -16,7 +25,24 @@ export const AUTHORIZED_ADMIN_EMAIL = 'sajimsure@gmail.com';
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
-export const auth = getAuth(app);
+
+// Avoid proactive cross-origin __/auth/iframe initialization on page load (which causes
+// auth/network-request-failed on mobile/Safari/slow connections). Pass the popup resolver
+// strictly when the admin clicks "Sign In With Google".
+let authInstance: Auth;
+try {
+  authInstance = initializeAuth(app, {
+    persistence: [
+      indexedDBLocalPersistence,
+      browserLocalPersistence,
+      browserSessionPersistence,
+    ],
+  });
+} catch {
+  authInstance = getAuth(app);
+}
+export const auth = authInstance;
+export { browserPopupRedirectResolver };
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 

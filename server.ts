@@ -5,6 +5,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express, { type Request, type Response } from 'express';
 import { createServer as createViteServer } from 'vite';
+import { registerReferralRoutes } from './server/referralEngine';
+import { registerDrawSessionRoutes } from './server/drawSessions';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -256,70 +258,11 @@ async function startServer(): Promise<void> {
     });
   });
 
-  // 5. Secure server-side CSPRNG random draw (selects 1 winning ticket + 1 prize with equal 50/50 probability)
-  app.post('/api/lottery/random-draw', async (req: Request, res: Response) => {
-    const isAdmin = await verifyAuthorizedAdminBearer(req);
-    if (!isAdmin) {
-      res.status(403).json({ error: 'Unauthorized.' });
-      return;
-    }
+  // 5. Free 100-participant Referral Lucky Draw routes (replaces paid ticket lottery)
+  registerReferralRoutes(app, DATA_DIR, verifyAuthorizedAdminBearer);
 
-    const { eligibleTicketNumbers, endAtMs } = req.body as {
-      eligibleTicketNumbers?: unknown;
-      endAtMs?: unknown;
-    };
-
-    if (!Array.isArray(eligibleTicketNumbers) || eligibleTicketNumbers.length === 0) {
-      res.status(400).json({ error: 'No eligible approved tickets provided.' });
-      return;
-    }
-
-    if (typeof endAtMs !== 'number' || !Number.isFinite(endAtMs) || Date.now() < endAtMs) {
-      res.status(400).json({ error: 'The official draw cannot run before the campaign end date.' });
-      return;
-    }
-
-    const uniqueTickets = Array.from(
-      new Set(
-        eligibleTicketNumbers.filter(
-          (t): t is string => typeof t === 'string' && /^[A-Z0-9_-]{8,32}$/.test(t),
-        ),
-      ),
-    );
-
-    if (uniqueTickets.length === 0) {
-      res.status(400).json({ error: 'No valid eligible ticket numbers found.' });
-      return;
-    }
-
-    const PRIZE_POOL = [
-      { prizeOption: 'iphone_17' as const, prizeLabel: 'Apple iPhone 17' },
-      { prizeOption: 'oneplus' as const, prizeLabel: 'OnePlus Android Phone' },
-    ];
-
-    // Unbiased cryptographically strong server-side selection
-    const winningTicketIndex = crypto.randomInt(0, uniqueTickets.length);
-    const winningTicketNumber = uniqueTickets[winningTicketIndex];
-    const prizeIndex = crypto.randomInt(0, PRIZE_POOL.length);
-    const selectedPrize = PRIZE_POOL[prizeIndex];
-
-    const drawnAtMs = Date.now();
-    const drawNonce = crypto.randomBytes(16).toString('hex');
-    const drawId = `DRAW-${drawnAtMs.toString(36).toUpperCase()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
-    const seedPayload = `${drawId}|${winningTicketNumber}|${selectedPrize.prizeOption}|${uniqueTickets.length}|${drawnAtMs}|${drawNonce}`;
-    const randomSeedHash = crypto.createHash('sha256').update(seedPayload, 'utf8').digest('hex');
-
-    res.setHeader('Cache-Control', 'no-store');
-    res.json({
-      drawId,
-      winningTicketNumber,
-      prizeOption: selectedPrize.prizeOption,
-      prizeLabel: selectedPrize.prizeLabel,
-      totalApprovedTickets: uniqueTickets.length,
-      drawnAtMs,
-      randomSeedHash,
-    });
-  });
+  // 6. Strictly 5 fixed Annual Draw Sessions & Admin date control routes
+  registerDrawSessionRoutes(app, DATA_DIR, verifyAuthorizedAdminBearer);
 
   // Mount Vite middleware in dev or serve static dist/ in production
   if (!isProduction) {
