@@ -1,6 +1,20 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertCircle, Loader2, Maximize2, Minimize2, Play, RotateCcw, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  ExternalLink,
+  Loader2,
+  Maximize2,
+  Minimize2,
+  Play,
+  RotateCcw,
+  X,
+} from 'lucide-react';
 import type { HauntedDoor } from '../data/doors';
+import {
+  checkYouTubeEmbedAvailability,
+  getYouTubePlayerErrorMessage,
+  parseYouTubeUrl,
+} from '../utils/youtube';
 
 interface VideoPlayerModalProps {
   door: HauntedDoor;
@@ -44,13 +58,6 @@ function getFullscreenElement(): Element | null {
   );
 }
 
-function withYouTubeFullscreenParam(url: string): string {
-  if (!url.includes('youtube.com/embed/')) return url;
-  if (/[?&]fs=/.test(url)) return url;
-  const separator = url.includes('?') ? '&' : '?';
-  return `${url}${separator}fs=1`;
-}
-
 function tryLockLandscape(): void {
   try {
     const orientation = window.screen?.orientation as OrientationLockable | undefined;
@@ -81,13 +88,77 @@ export function VideoPlayerModal({ door, onClose }: VideoPlayerModalProps) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [useFallbackEmbed, setUseFallbackEmbed] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [isLoading, setIsLoading] = useState(door.videoKind === 'webm');
+  const [youtubeUnavailableReason, setYoutubeUnavailableReason] = useState<string | null>(null);
+  const [youtubeChecking, setYoutubeChecking] = useState(false);
+  const [youtubeRetryKey, setYoutubeRetryKey] = useState(0);
+
+  // Automatically detect YouTube watch / youtu.be / Shorts / live / embed URLs
+  // so they are NEVER accidentally passed to an HTML5 <video> element as an MP4.
+  const youtubePrimary = useMemo(() => parseYouTubeUrl(door.videoUrl), [door.videoUrl]);
+  const youtubeFallback = useMemo(
+    () => (door.fallbackEmbedUrl ? parseYouTubeUrl(door.fallbackEmbedUrl) : null),
+    [door.fallbackEmbedUrl],
+  );
+  const activeYouTube = youtubePrimary || (useFallbackEmbed ? youtubeFallback : null);
+  const isYouTubePlayback = Boolean(activeYouTube);
+  const isHtml5Video =
+    !youtubePrimary && (door.videoKind === 'mp4' || door.videoKind === 'webm');
+
+  const [isLoading, setIsLoading] = useState(
+    !youtubePrimary && door.videoKind === 'webm',
+  );
   const [hasError, setHasError] = useState(false);
   const [needsPlayTap, setNeedsPlayTap] = useState(false);
 
-  const isHtml5Video = door.videoKind === 'mp4' || door.videoKind === 'webm';
   const displayTitle = door.videoTitle || door.title;
-  const embedSrc = door.videoKind === 'youtube' ? withYouTubeFullscreenParam(door.videoUrl) : door.videoUrl;
+  const embedSrc = activeYouTube ? activeYouTube.embedUrl : door.videoUrl;
+
+  // Verify YouTube availability via official oEmbed endpoint & listen to IFrame Player error messages
+  useEffect(() => {
+    if (!activeYouTube) {
+      setYoutubeUnavailableReason(null);
+      setYoutubeChecking(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    setYoutubeUnavailableReason(null);
+    setYoutubeChecking(true);
+
+    void checkYouTubeEmbedAvailability(activeYouTube.watchUrl, controller.signal).then(
+      (result) => {
+        if (controller.signal.aborted) return;
+        setYoutubeChecking(false);
+        if (result.status === 'unavailable' || result.status === 'restricted') {
+          setYoutubeUnavailableReason(result.reason);
+        }
+      },
+    );
+
+    const handlePlayerMessage = (event: MessageEvent) => {
+      if (
+        typeof event.origin !== 'string' ||
+        (!event.origin.includes('youtube.com') && !event.origin.includes('youtube-nocookie.com'))
+      ) {
+        return;
+      }
+      try {
+        const data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
+        if (data && data.event === 'onError' && typeof data.info === 'number') {
+          setYoutubeChecking(false);
+          setYoutubeUnavailableReason(getYouTubePlayerErrorMessage(data.info));
+        }
+      } catch {
+        // Ignore non-JSON postMessage payloads
+      }
+    };
+
+    window.addEventListener('message', handlePlayerMessage);
+    return () => {
+      controller.abort();
+      window.removeEventListener('message', handlePlayerMessage);
+    };
+  }, [activeYouTube, youtubeRetryKey]);
 
   const exitAnyFullscreen = useCallback(async () => {
     const doc = document as FullscreenDocument;
@@ -364,6 +435,19 @@ export function VideoPlayerModal({ door, onClose }: VideoPlayerModalProps) {
         </div>
 
         <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          {activeYouTube && (
+            <a
+              href={activeYouTube.watchUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Open this video on YouTube"
+              className="hidden sm:inline-flex min-h-[42px] items-center justify-center gap-1.5 whitespace-nowrap border border-[#4f1d22] bg-[#140709] px-3.5 py-2 font-[family-name:var(--font-display)] text-[11px] font-semibold tracking-[0.12em] text-[#e8dcd7] transition-colors hover:border-[#c9202a] hover:text-white"
+            >
+              <ExternalLink className="h-3.5 w-3.5 shrink-0 text-[#e04850]" aria-hidden="true" />
+              <span>Open on YouTube</span>
+            </a>
+          )}
+
           <button
             type="button"
             onClick={() => void handleToggleFullscreen()}
@@ -496,17 +580,71 @@ export function VideoPlayerModal({ door, onClose }: VideoPlayerModalProps) {
               </div>
             )}
           </>
-        ) : door.videoKind === 'mp4' && useFallbackEmbed && door.fallbackEmbedUrl ? (
-          <div className="flex h-full w-full items-center justify-center p-2 sm:p-4">
-            <iframe
-              ref={iframeRef}
-              src={door.fallbackEmbedUrl}
-              title={`${door.numeral} — ${displayTitle}`}
-              className="h-full w-full max-w-[540px] border-0 bg-black"
-              allow="autoplay; fullscreen; encrypted-media"
-              allowFullScreen
-              referrerPolicy="strict-origin-when-cross-origin"
-            />
+        ) : isYouTubePlayback && activeYouTube ? (
+          <div className="relative flex h-full w-full items-center justify-center bg-black p-2 sm:p-4">
+            {youtubeUnavailableReason ? (
+              <div
+                role="alert"
+                className="flex max-w-lg flex-col items-center justify-center border border-[#6e1c24] bg-[#0d0506]/95 px-6 py-8 text-center shadow-[0_24px_70px_rgba(0,0,0,0.9)]"
+              >
+                <AlertCircle className="mb-3 h-10 w-10 text-[#e01b24]" aria-hidden="true" />
+                <p className="font-[family-name:var(--font-display)] text-lg font-bold tracking-[0.1em] text-[#f5ece8]">
+                  Video Unavailable
+                </p>
+                <p className="mt-2 text-sm leading-relaxed text-[#c9beb8]">
+                  {youtubeUnavailableReason}
+                </p>
+                <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+                  <a
+                    href={activeYouTube.watchUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-[44px] items-center justify-center gap-2 border border-[#e01b24] bg-[#8f0c14] px-6 py-2.5 font-[family-name:var(--font-display)] text-xs font-bold uppercase tracking-[0.14em] text-white transition-colors hover:bg-[#b8141e]"
+                  >
+                    <ExternalLink className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>Open on YouTube</span>
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => setYoutubeRetryKey((k) => k + 1)}
+                    className="inline-flex min-h-[44px] items-center justify-center gap-2 border border-[#5f1e24] bg-[#1a080b] px-5 py-2.5 font-[family-name:var(--font-display)] text-xs font-semibold uppercase tracking-[0.14em] text-[#e8dcd7] transition-colors hover:border-[#c9202a] cursor-pointer"
+                  >
+                    <RotateCcw className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>Try Again</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div
+                className={
+                  activeYouTube.isShort
+                    ? 'relative aspect-[9/16] h-full max-h-full max-w-full bg-black'
+                    : 'relative aspect-video w-full max-h-full max-w-full bg-black'
+                }
+              >
+                <iframe
+                  key={`${activeYouTube.videoId}-${youtubeRetryKey}`}
+                  ref={iframeRef}
+                  src={activeYouTube.embedUrl}
+                  title={`${door.numeral} — ${displayTitle}`}
+                  className="absolute inset-0 h-full w-full border-0 bg-black"
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
+                  allowFullScreen
+                  loading="eager"
+                  referrerPolicy="strict-origin-when-cross-origin"
+                />
+                {youtubeChecking && (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="pointer-events-none absolute right-3 top-3 inline-flex items-center gap-1.5 border border-[#5a1c22] bg-black/75 px-2.5 py-1 text-[11px] text-[#e4d7d2]"
+                  >
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[#e04850]" aria-hidden="true" />
+                    <span>Checking YouTube availability…</span>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         ) : (
           <div className="flex h-full w-full items-center justify-center bg-black">
