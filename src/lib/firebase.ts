@@ -1,6 +1,15 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
+import {
+  doc,
+  getDoc,
+  getDocFromServer,
+  getFirestore,
+  onSnapshot,
+  serverTimestamp,
+  setDoc,
+  type Unsubscribe,
+} from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 export const AUTHORIZED_ADMIN_EMAIL = 'sajimsure@gmail.com';
@@ -73,6 +82,53 @@ export async function testConnection(): Promise<void> {
   } catch (error) {
     if (error instanceof Error && error.message.includes('the client is offline')) {
       console.error('Please check your Firebase configuration.');
+    }
+  }
+}
+
+export function subscribeAdminInitialized(
+  onUpdate: (initialized: boolean) => void,
+  onError?: (error: unknown) => void,
+): Unsubscribe {
+  const ref = doc(db, 'adminState', 'init');
+  return onSnapshot(
+    ref,
+    (snapshot) => {
+      const data = snapshot.exists() ? snapshot.data() : null;
+      onUpdate(Boolean(data && data.initialized === true));
+    },
+    (error) => {
+      console.error('Failed to subscribe to adminState/init:', error);
+      onError?.(error);
+    },
+  );
+}
+
+export async function ensureAdminInitializedInBackend(): Promise<void> {
+  const currentUser = auth.currentUser;
+  if (
+    !currentUser ||
+    currentUser.emailVerified !== true ||
+    currentUser.email?.toLowerCase() !== AUTHORIZED_ADMIN_EMAIL.toLowerCase()
+  ) {
+    return;
+  }
+
+  const ref = doc(db, 'adminState', 'init');
+  try {
+    const snap = await getDoc(ref);
+    if (snap.exists() && snap.data()?.initialized === true) {
+      return;
+    }
+    await setDoc(ref, {
+      initialized: true,
+      initializedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    // Ignore permission-denied if already immutably created concurrently
+    const msg = error instanceof Error ? error.message : String(error);
+    if (!msg.includes('permission-denied') && !msg.includes('already-exists')) {
+      console.error('Failed to mark adminState/init:', error);
     }
   }
 }

@@ -23,6 +23,7 @@ import {
 import {
   AUTHORIZED_ADMIN_EMAIL,
   auth,
+  ensureAdminInitializedInBackend,
   googleProvider,
 } from '../lib/firebase';
 import {
@@ -123,6 +124,7 @@ export function AdminDashboardModal({ onClose }: AdminDashboardModalProps) {
           setAuthReady(true);
           return;
         }
+        await ensureAdminInitializedInBackend();
       }
       setUser(nextUser);
       setAuthReady(true);
@@ -171,7 +173,9 @@ export function AdminDashboardModal({ onClose }: AdminDashboardModalProps) {
         setAuthError(
           'Access Denied. Only the authorized administrator Gmail account may access this dashboard.',
         );
+        return;
       }
+      await ensureAdminInitializedInBackend();
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       if (msg.includes('popup-closed-by-user')) {
@@ -361,7 +365,9 @@ export function AdminDashboardModal({ onClose }: AdminDashboardModalProps) {
                 Admin Dashboard — Lucky Draw
               </h2>
               <p className="text-xs text-[#a89b96]">
-                Authorized account: {AUTHORIZED_ADMIN_EMAIL}
+                {isAuthorized
+                  ? `Authorized account: ${AUTHORIZED_ADMIN_EMAIL}`
+                  : 'Authorized administrator access only'}
               </p>
             </div>
           </div>

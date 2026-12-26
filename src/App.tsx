@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Lock, Volume2, VolumeX } from 'lucide-react';
+import { Lock, LogIn, Volume2, VolumeX } from 'lucide-react';
 import { HauntedDoorCard } from './components/HauntedDoorCard';
 import { VideoPlayerModal } from './components/VideoPlayerModal';
 import { AdsterraSection, SponsoredLinkCard } from './components/AdsterraAds';
@@ -8,7 +8,7 @@ import { ContentProtection } from './components/ContentProtection';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LuckyDrawSection } from './components/LuckyDrawSection';
 import { AdminDashboardModal } from './components/AdminDashboardModal';
-import { testConnection } from './lib/firebase';
+import { subscribeAdminInitialized, testConnection } from './lib/firebase';
 import { CORRIDOR_BACKDROP, HAUNTED_DOORS, type HauntedDoor } from './data/doors';
 import { horrorAudio } from './utils/horrorAudio';
 import {
@@ -29,27 +29,57 @@ export default function App() {
   const [globalLock, setGlobalLock] = useState<GlobalDoorLock | null>(() =>
     loadActiveGlobalLock(Date.now()),
   );
+  const [adminInitStatus, setAdminInitStatus] = useState<'loading' | 'uninitialized' | 'initialized'>('loading');
   const [adminOpen, setAdminOpen] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     const params = new URLSearchParams(window.location.search);
-    return window.location.hash === '#admin' || params.get('admin') === '1';
+    const normalizedPath = window.location.pathname.replace(/\/+$/, '');
+    return (
+      normalizedPath === '/admin' ||
+      window.location.hash === '#admin' ||
+      params.get('admin') === '1'
+    );
   });
 
-  // Boot Firestore connectivity check and watch for private #admin / ?admin=1 trigger
+  // Boot Firestore connectivity check, subscribe to backend admin initialization status,
+  // and watch for private /admin, #admin, or ?admin=1 login routes
   useEffect(() => {
     void testConnection();
+    const unsubAdminInit = subscribeAdminInitialized(
+      (initialized) => {
+        setAdminInitStatus(initialized ? 'initialized' : 'uninitialized');
+      },
+      () => {
+        // Fail closed on read error so login buttons stay hidden from public visitors
+        setAdminInitStatus('initialized');
+      },
+    );
+
     const checkAdminRoute = () => {
       const params = new URLSearchParams(window.location.search);
-      setAdminOpen(window.location.hash === '#admin' || params.get('admin') === '1');
+      const normalizedPath = window.location.pathname.replace(/\/+$/, '');
+      setAdminOpen(
+        normalizedPath === '/admin' ||
+          window.location.hash === '#admin' ||
+          params.get('admin') === '1',
+      );
     };
+
     window.addEventListener('hashchange', checkAdminRoute);
-    return () => window.removeEventListener('hashchange', checkAdminRoute);
+    window.addEventListener('popstate', checkAdminRoute);
+    return () => {
+      unsubAdminInit();
+      window.removeEventListener('hashchange', checkAdminRoute);
+      window.removeEventListener('popstate', checkAdminRoute);
+    };
   }, []);
 
   const handleCloseAdmin = useCallback(() => {
     setAdminOpen(false);
     try {
       const url = new URL(window.location.href);
+      const normalizedPath = url.pathname.replace(/\/+$/, '');
+      if (normalizedPath === '/admin') url.pathname = '/';
       if (url.hash === '#admin') url.hash = '';
       if (url.searchParams.has('admin')) url.searchParams.delete('admin');
       window.history.replaceState({}, '', url.pathname + url.search + url.hash);
@@ -219,19 +249,32 @@ export default function App() {
           </a>
         </nav>
 
-        <button
-          type="button"
-          onClick={handleToggleSound}
-          aria-pressed={soundEnabled}
-          className="inline-flex min-h-[40px] items-center gap-2 whitespace-nowrap shrink-0 border border-[#3e161a] bg-[#0e0607]/85 px-4 py-2 font-[family-name:var(--font-display)] text-xs font-semibold tracking-[0.14em] text-[#dfd5d1] transition-colors hover:border-[#9e141c] hover:text-white cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#e01b24]"
-        >
-          {soundEnabled ? (
-            <Volume2 className="h-4 w-4 text-[#e01b24]" aria-hidden="true" />
-          ) : (
-            <VolumeX className="h-4 w-4 text-[#9e9390]" aria-hidden="true" />
+        <div className="flex items-center gap-3 shrink-0">
+          {adminInitStatus === 'uninitialized' && (
+            <button
+              type="button"
+              onClick={() => setAdminOpen(true)}
+              className="inline-flex min-h-[40px] items-center gap-2 whitespace-nowrap shrink-0 border border-[#731820] bg-[#1e070a]/90 px-4 py-2 font-[family-name:var(--font-display)] text-xs font-semibold tracking-[0.14em] text-[#f5e7e5] transition-colors hover:border-[#e01b24] hover:bg-[#2f0a0e] hover:text-white cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#e01b24]"
+            >
+              <LogIn className="h-4 w-4 text-[#e04850]" aria-hidden="true" />
+              <span>Admin Sign In</span>
+            </button>
           )}
-          <span>{soundEnabled ? 'Sound On' : 'Sound Off'}</span>
-        </button>
+
+          <button
+            type="button"
+            onClick={handleToggleSound}
+            aria-pressed={soundEnabled}
+            className="inline-flex min-h-[40px] items-center gap-2 whitespace-nowrap shrink-0 border border-[#3e161a] bg-[#0e0607]/85 px-4 py-2 font-[family-name:var(--font-display)] text-xs font-semibold tracking-[0.14em] text-[#dfd5d1] transition-colors hover:border-[#9e141c] hover:text-white cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#e01b24]"
+          >
+            {soundEnabled ? (
+              <Volume2 className="h-4 w-4 text-[#e01b24]" aria-hidden="true" />
+            ) : (
+              <VolumeX className="h-4 w-4 text-[#9e9390]" aria-hidden="true" />
+            )}
+            <span>{soundEnabled ? 'Sound On' : 'Sound Off'}</span>
+          </button>
+        </div>
       </header>
 
       {/* Main Haunted Hallway */}

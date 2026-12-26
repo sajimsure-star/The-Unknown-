@@ -362,5 +362,19 @@ service cloud.firestore {
         && !exists(/databases/$(database)/documents/drawHistory/$(drawId));
       allow update, delete: if false;
     }
+
+    // 8. Public Global Admin Initialization Flag (boolean only, ZERO private admin info exposed)
+    match /adminState/{stateId} {
+      allow get: if stateId == 'init';
+      allow list: if false;
+      allow create: if isAdmin()
+        && stateId == 'init'
+        && incoming().keys().hasAll(['initialized', 'initializedAt'])
+        && incoming().keys().hasOnly(['initialized', 'initializedAt'])
+        && incoming().initialized == true
+        && incoming().initializedAt is timestamp
+        && incoming().initializedAt == request.time;
+      allow update, delete: if false;
+    }
   }
 }
