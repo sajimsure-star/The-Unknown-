@@ -241,6 +241,9 @@ function secureShuffle<T>(items: T[]): T[] {
 }
 
 async function sha256Hex(value: string): Promise<string> {
+  if (typeof crypto === 'undefined' || !crypto.subtle?.digest) {
+    throw new Error('Secure browser hashing (Web Crypto) is unavailable. Please open this site over HTTPS in a modern browser.');
+  }
   const data = new TextEncoder().encode(value);
   const digest = await crypto.subtle.digest('SHA-256', data);
   return Array.from(new Uint8Array(digest))
@@ -276,7 +279,8 @@ function toPublicDisplayName(fullName: string): string {
   const parts = fullName.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return 'Verified Participant';
   if (parts.length === 1) return parts[0].slice(0, 50);
-  const lastInitial = parts[parts.length - 1].charAt(0).toUpperCase();
+  const lastChars = Array.from(parts[parts.length - 1]);
+  const lastInitial = (lastChars[0] ?? '').toUpperCase();
   return `${parts[0]} ${lastInitial}.`.slice(0, 60);
 }
 
@@ -413,7 +417,7 @@ export async function checkReferralCode(
   }
 }
 
-function formatRegistrationError(error: unknown): string {
+function formatRegistrationError(error: unknown, campaignClosed = false): string {
   const code = extractErrorCode(error);
   const msg = extractErrorMessage(error);
 
@@ -421,10 +425,25 @@ function formatRegistrationError(error: unknown): string {
     return `Daily Firebase database quota exceeded. Quota resets at midnight Pacific. Upgrade or inspect usage at ${getUpgradeConsoleUrl()}`;
   }
   if (code === 'permission-denied' || msg.includes('permission-denied')) {
-    return 'This mobile number or device has already been registered for the Lucky Draw, or the campaign is closed.';
+    if (campaignClosed) {
+      return 'This campaign has reached 100 verified participants and is now closed to new entries.';
+    }
+    return 'This mobile number or device has already been registered for the Lucky Draw, or the submission was blocked by Firebase security rules.';
   }
   if (code === 'already-exists' || msg.includes('already-exists')) {
     return 'This mobile number or device has already been registered for the Lucky Draw.';
+  }
+  if (code === 'invalid-argument') {
+    return 'Some registration details could not be accepted by Firebase (invalid-argument). Please review your entries and try again.';
+  }
+  if (code === 'failed-precondition') {
+    return 'Database precondition check failed (failed-precondition). Please refresh the page and try again.';
+  }
+  if (code === 'unauthenticated') {
+    return 'Firebase rejected the request as unauthenticated (unauthenticated). Please refresh the page and try again.';
+  }
+  if (code === 'aborted') {
+    return 'Another registration was processed at the same moment (aborted). Please try submitting again.';
   }
   if (
     code === 'unavailable' ||
@@ -434,7 +453,8 @@ function formatRegistrationError(error: unknown): string {
   ) {
     return 'Network error connecting to Firebase. Please check your internet connection and try again.';
   }
-  return 'Could not submit your registration. Please check your details and try again.';
+  const suffix = code ? ` (${code})` : '';
+  return `Could not submit your registration${suffix}. Please check your details and try again.`;
 }
 
 export async function registerParticipant(params: {
@@ -482,13 +502,36 @@ export async function registerParticipant(params: {
   const rawRef = params.referredByCode?.trim().toUpperCase() ?? '';
   const referredByCode = /^REF-[A-Z0-9]{6,12}$/.test(rawRef) ? rawRef : '';
 
-  const deviceIdRaw = getOrCreateDeviceId();
-  const [mobileHash, deviceIdHash] = await Promise.all([
-    sha256Hex(normalizedMobile),
-    sha256Hex(deviceIdRaw),
-  ]);
+  const participantId = `PAR-${randomHex(8).toUpperCase()}`;
+  const lookupToken = `CHK-${randomHex(12).toUpperCase()}`;
+  const displayName = toPublicDisplayName(fullName);
+  const nowMs = Date.now();
 
-  // Check if campaign already exists & whether it is closed before committing
+  const firebaseMeta = {
+    projectId: firebaseConfig.projectId,
+    databaseId: firebaseConfig.firestoreDatabaseId,
+    participantId,
+    lookupToken,
+  };
+
+  let mobileHash = '';
+  let deviceIdHash = '';
+  try {
+    const deviceIdRaw = getOrCreateDeviceId();
+    [mobileHash, deviceIdHash] = await Promise.all([
+      sha256Hex(normalizedMobile),
+      sha256Hex(deviceIdRaw),
+    ]);
+  } catch (error) {
+    console.error('[LuckyDraw] Step 1 (hash) failed:', {
+      ...firebaseMeta,
+      code: extractErrorCode(error),
+      message: extractErrorMessage(error),
+    });
+    throw error instanceof Error ? error : new Error('Could not prepare registration security checks.');
+  }
+
+  // Step 2: Check whether /referralCampaign/current exists and is still open
   let campaignDocExists = false;
   try {
     const campaignSnap = await getDoc(doc(db, 'referralCampaign', 'current'));
@@ -496,6 +539,7 @@ export async function registerParticipant(params: {
       campaignDocExists = true;
       const campaignData = campaignSnap.data();
       if (campaignData.campaignClosed === true || campaignData.drawCompleted === true) {
+        console.warn('[LuckyDraw] Step 2 (campaign check): campaign closed', firebaseMeta);
         throw new Error(
           'This campaign has reached 100 verified participants and is now closed to new entries.',
         );
@@ -505,14 +549,15 @@ export async function registerParticipant(params: {
     if (error instanceof Error && error.message.includes('now closed to new entries')) {
       throw error;
     }
+    console.error('[LuckyDraw] Step 2 (getDoc referralCampaign/current) failed:', {
+      ...firebaseMeta,
+      code: extractErrorCode(error),
+      message: extractErrorMessage(error),
+    });
     throw new Error(formatRegistrationError(error));
   }
 
-  const participantId = `PAR-${randomHex(8).toUpperCase()}`;
-  const lookupToken = `CHK-${randomHex(12).toUpperCase()}`;
-  const displayName = toPublicDisplayName(fullName);
-  const nowMs = Date.now();
-
+  // Step 3: Commit atomic batch enforcing Pending Approval + duplicate mobile/device locks
   const batch = writeBatch(db);
 
   // 1. Strictly private PII record (readable solely by Admin)
@@ -578,12 +623,36 @@ export async function registerParticipant(params: {
   try {
     await batch.commit();
   } catch (error) {
-    console.error('Firestore Lucky Draw registration failed:', {
-      code: extractErrorCode(error),
-      message: extractErrorMessage(error),
-      participantId,
+    const code = extractErrorCode(error);
+    const message = extractErrorMessage(error);
+    console.error('[LuckyDraw] Step 3 (batch.commit) failed:', {
+      ...firebaseMeta,
+      code,
+      message,
+      campaignDocExists,
+      paths: [
+        `referralParticipants/${participantId}`,
+        `referralStatuses/${lookupToken}`,
+        `usedMobileHashes/${mobileHash.slice(0, 12)}...`,
+        `usedDeviceHashes/${deviceIdHash.slice(0, 12)}...`,
+        ...(campaignDocExists ? ['referralCampaign/current'] : []),
+      ],
+      authSignedIn: Boolean(auth.currentUser),
     });
-    throw new Error(formatRegistrationError(error));
+
+    let closedNow = false;
+    if (code === 'permission-denied' || message.includes('permission-denied')) {
+      try {
+        const recheck = await getDoc(doc(db, 'referralCampaign', 'current'));
+        closedNow = Boolean(
+          recheck.exists() &&
+            (recheck.data().campaignClosed === true || recheck.data().drawCompleted === true),
+        );
+      } catch {
+        closedNow = false;
+      }
+    }
+    throw new Error(formatRegistrationError(error, closedNow));
   }
 
   saveTrackingTokenLocal(lookupToken);
