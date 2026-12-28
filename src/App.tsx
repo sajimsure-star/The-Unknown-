@@ -8,6 +8,7 @@ import { ContentProtection } from './components/ContentProtection';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LuckyDrawSection } from './components/LuckyDrawSection';
 import { MonetagDirectLinkCard } from './components/MonetagDirectLinkCard';
+import { MonetagReferralSection } from './components/MonetagReferralSection';
 import { AdminDashboardModal } from './components/AdminDashboardModal';
 import { testConnection } from './lib/firebase';
 import { subscribeAdminSignInVisible } from './lib/adminSwitchClient';
@@ -339,6 +340,9 @@ export default function App() {
 
         {/* Dedicated Responsive Adsterra Integration Section */}
         <AdsterraSection />
+
+        {/* Monetag Referral Program Link Section */}
+        <MonetagReferralSection />
       </main>
 
       {/* Quiet Footer */}
