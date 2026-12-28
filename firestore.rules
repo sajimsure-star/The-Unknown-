@@ -380,5 +380,431 @@ service cloud.firestore {
         && incoming().initializedAt == request.time;
       allow update, delete: if false;
     }
+
+    // =========================================================================
+    // Free 100-Referral Lucky Draw (5 Winners / 5 Android Smartphones)
+    // + 5 Fixed Annual Draw Sessions
+    // =========================================================================
+
+    function isValidParticipantId(id) {
+      return id is string && id.size() == 20 && id.matches('^PAR-[A-F0-9]{16}$');
+    }
+
+    function isValidLookupToken(id) {
+      return id is string && id.size() == 28 && id.matches('^CHK-[A-F0-9]{24}$');
+    }
+
+    function isValidReferralCode(id) {
+      return id is string && id.size() >= 10 && id.size() <= 16 && id.matches('^REF-[A-Z0-9]{6,12}$');
+    }
+
+    function isValidOptionalReferralCode(val) {
+      return val is string && (val == '' || isValidReferralCode(val));
+    }
+
+    function isValidSha256(id) {
+      return id is string && id.size() == 64 && id.matches('^[a-f0-9]{64}$');
+    }
+
+    function isValidDrawSessionId(id) {
+      return id in ['eid_ul_fitr', 'eid_ul_adha', 'pohela_boishakh', 'victory_day', 'year_end_mega'];
+    }
+
+    function referralCampaignIsOpen() {
+      return !exists(/databases/$(database)/documents/referralCampaign/current)
+        || get(/databases/$(database)/documents/referralCampaign/current).data.campaignClosed == false;
+    }
+
+    function isValidWinnerEntry(entry) {
+      return entry is map
+        && entry.keys().hasAll(['rank', 'displayName', 'district', 'referralCode', 'prizeId', 'prizeLabel'])
+        && entry.keys().hasOnly(['rank', 'displayName', 'district', 'referralCode', 'prizeId', 'prizeLabel'])
+        && entry.rank is int && entry.rank >= 1 && entry.rank <= 5
+        && entry.displayName is string && entry.displayName.size() >= 1 && entry.displayName.size() <= 60
+        && entry.district is string && entry.district.size() >= 2 && entry.district.size() <= 80
+        && isValidReferralCode(entry.referralCode)
+        && entry.prizeId is string && entry.prizeId.size() >= 3 && entry.prizeId.size() <= 40
+        && entry.prizeLabel is string && entry.prizeLabel.size() >= 3 && entry.prizeLabel.size() <= 100;
+    }
+
+    function isValidReferralDrawResult(res) {
+      return res == null || (
+        res is map
+        && res.keys().hasAll(['drawId', 'drawnAtMs', 'totalEligibleParticipants', 'randomSeedHash', 'winners'])
+        && res.keys().hasOnly(['drawId', 'drawnAtMs', 'totalEligibleParticipants', 'randomSeedHash', 'winners'])
+        && res.drawId is string && res.drawId.size() >= 8 && res.drawId.size() <= 64
+        && res.drawnAtMs is int && res.drawnAtMs > 0
+        && res.totalEligibleParticipants is int && res.totalEligibleParticipants >= 5
+        && isValidSha256(res.randomSeedHash)
+        && res.winners is list && res.winners.size() == 5
+        && isValidWinnerEntry(res.winners[0])
+        && isValidWinnerEntry(res.winners[1])
+        && isValidWinnerEntry(res.winners[2])
+        && isValidWinnerEntry(res.winners[3])
+        && isValidWinnerEntry(res.winners[4])
+      );
+    }
+
+    function isValidReferralCampaign(data) {
+      return data.keys().hasAll([
+          'targetParticipants', 'winnersCount', 'verifiedParticipantsCount',
+          'totalEligibleReferrals', 'pendingCount', 'campaignClosed',
+          'drawCompleted', 'lastPendingParticipantId', 'drawResult', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'targetParticipants', 'winnersCount', 'verifiedParticipantsCount',
+          'totalEligibleReferrals', 'pendingCount', 'campaignClosed',
+          'drawCompleted', 'lastPendingParticipantId', 'drawResult', 'updatedAt'
+        ])
+        && data.targetParticipants == 100
+        && data.winnersCount == 5
+        && data.verifiedParticipantsCount is int && data.verifiedParticipantsCount >= 0
+        && data.totalEligibleReferrals is int && data.totalEligibleReferrals >= 0
+        && data.pendingCount is int && data.pendingCount >= 0
+        && data.campaignClosed is bool
+        && data.drawCompleted is bool
+        && data.lastPendingParticipantId is string
+        && (data.lastPendingParticipantId == '' || isValidParticipantId(data.lastPendingParticipantId))
+        && isValidReferralDrawResult(data.drawResult)
+        && (data.drawCompleted == false || (data.campaignClosed == true && data.drawResult != null))
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidReferralParticipant(data, participantId) {
+      return data.keys().hasAll([
+          'id', 'fullName', 'mobileNumber', 'mobileHash', 'fullAddress', 'district', 'thana',
+          'deviceIdHash', 'referredByCode', 'status', 'rejectionReason', 'referralCode',
+          'lookupToken', 'verifiedReferralCount', 'submittedAt', 'submittedAtMs', 'updatedAt', 'reviewedAtMs'
+        ])
+        && data.keys().hasOnly([
+          'id', 'fullName', 'mobileNumber', 'mobileHash', 'fullAddress', 'district', 'thana',
+          'deviceIdHash', 'referredByCode', 'status', 'rejectionReason', 'referralCode',
+          'lookupToken', 'verifiedReferralCount', 'submittedAt', 'submittedAtMs', 'updatedAt', 'reviewedAtMs'
+        ])
+        && data.id == participantId
+        && isValidParticipantId(data.id)
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100
+        && data.mobileNumber is string && data.mobileNumber.size() >= 10 && data.mobileNumber.size() <= 15
+        && data.mobileNumber.matches('^[0-9]{10,15}$')
+        && isValidSha256(data.mobileHash)
+        && data.fullAddress is string && data.fullAddress.size() >= 6 && data.fullAddress.size() <= 400
+        && data.district is string && data.district.size() >= 2 && data.district.size() <= 80
+        && data.thana is string && data.thana.size() >= 2 && data.thana.size() <= 100
+        && isValidSha256(data.deviceIdHash)
+        && isValidOptionalReferralCode(data.referredByCode)
+        && data.status in ['pending', 'approved', 'rejected']
+        && data.rejectionReason is string && data.rejectionReason.size() <= 200
+        && isValidOptionalReferralCode(data.referralCode)
+        && isValidLookupToken(data.lookupToken)
+        && data.verifiedReferralCount is int && data.verifiedReferralCount >= 0 && data.verifiedReferralCount <= 10000
+        && data.submittedAt is timestamp
+        && data.submittedAtMs is int && data.submittedAtMs > 0
+        && data.updatedAt is timestamp && data.updatedAt == request.time
+        && data.reviewedAtMs is int && data.reviewedAtMs >= 0;
+    }
+
+    function isValidReferralStatus(data, lookupToken) {
+      return data.keys().hasAll([
+          'id', 'lookupToken', 'displayName', 'district', 'thana', 'status',
+          'rejectionReason', 'referralCode', 'verifiedReferralCount', 'targetReferrals',
+          'submittedAtMs', 'reviewedAtMs', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'lookupToken', 'displayName', 'district', 'thana', 'status',
+          'rejectionReason', 'referralCode', 'verifiedReferralCount', 'targetReferrals',
+          'submittedAtMs', 'reviewedAtMs', 'updatedAt'
+        ])
+        && isValidParticipantId(data.id)
+        && data.lookupToken == lookupToken
+        && isValidLookupToken(data.lookupToken)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60
+        && data.district is string && data.district.size() >= 2 && data.district.size() <= 80
+        && data.thana is string && data.thana.size() >= 2 && data.thana.size() <= 100
+        && data.status in ['pending', 'approved', 'rejected']
+        && data.rejectionReason is string && data.rejectionReason.size() <= 200
+        && isValidOptionalReferralCode(data.referralCode)
+        && data.verifiedReferralCount is int && data.verifiedReferralCount >= 0 && data.verifiedReferralCount <= 10000
+        && data.targetReferrals == 100
+        && data.submittedAtMs is int && data.submittedAtMs > 0
+        && data.reviewedAtMs is int && data.reviewedAtMs >= 0
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidUsedHashLock(data) {
+      return data.keys().hasAll(['participantId', 'createdAt'])
+        && data.keys().hasOnly(['participantId', 'createdAt'])
+        && isValidParticipantId(data.participantId)
+        && data.createdAt is timestamp && data.createdAt == request.time;
+    }
+
+    function isValidReferralCodeDoc(data, referralCode) {
+      return data.keys().hasAll([
+          'referralCode', 'participantId', 'referrerName', 'verifiedReferralCount', 'active', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'referralCode', 'participantId', 'referrerName', 'verifiedReferralCount', 'active', 'createdAt', 'updatedAt'
+        ])
+        && data.referralCode == referralCode
+        && isValidReferralCode(data.referralCode)
+        && isValidParticipantId(data.participantId)
+        && data.referrerName is string && data.referrerName.size() >= 1 && data.referrerName.size() <= 60
+        && data.verifiedReferralCount is int && data.verifiedReferralCount >= 0 && data.verifiedReferralCount <= 10000
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidReferralInvitee(data, inviteeId) {
+      return data.keys().hasAll(['id', 'displayName', 'district', 'approvedAtMs', 'createdAt'])
+        && data.keys().hasOnly(['id', 'displayName', 'district', 'approvedAtMs', 'createdAt'])
+        && data.id == inviteeId
+        && isValidParticipantId(data.id)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60
+        && data.district is string && data.district.size() >= 2 && data.district.size() <= 80
+        && data.approvedAtMs is int && data.approvedAtMs > 0
+        && data.createdAt is timestamp && data.createdAt == request.time;
+    }
+
+    function isValidAnnualDrawSession(data, sessionId) {
+      return data.keys().hasAll(['id', 'order', 'name', 'drawAtMs', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'order', 'name', 'drawAtMs', 'updatedAt'])
+        && data.id == sessionId
+        && isValidDrawSessionId(data.id)
+        && data.order is int && data.order >= 1 && data.order <= 5
+        && data.name is string && data.name.size() >= 3 && data.name.size() <= 80
+        && (data.drawAtMs == null || (data.drawAtMs is int && data.drawAtMs > 0))
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    // 9. Public Non-PII Referral Campaign Summary (/referralCampaign/current)
+    match /referralCampaign/{campaignId} {
+      allow get: if campaignId == 'current';
+      allow list: if false;
+      allow create: if isAdmin()
+        && campaignId == 'current'
+        && isValidReferralCampaign(incoming());
+      allow update: if campaignId == 'current' && isValidReferralCampaign(incoming()) && (
+        // Admin updates counts or locks draw permanently (immutable after drawCompleted == true)
+        (
+          isAdmin()
+          && existing().drawCompleted == false
+        )
+        // Atomic +1 pendingCount bump strictly bound to a newly created participant doc
+        || (
+          existing().campaignClosed == false
+          && incoming().campaignClosed == false
+          && existing().drawCompleted == false
+          && incoming().drawCompleted == false
+          && incoming().pendingCount == existing().pendingCount + 1
+          && isValidParticipantId(incoming().lastPendingParticipantId)
+          && !exists(/databases/$(database)/documents/referralParticipants/$(incoming().lastPendingParticipantId))
+          && existsAfter(/databases/$(database)/documents/referralParticipants/$(incoming().lastPendingParticipantId))
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'pendingCount', 'lastPendingParticipantId', 'updatedAt'
+          ])
+        )
+      );
+      allow delete: if false;
+    }
+
+    // 10. Strictly Private Free Lucky Draw Participants (PII: Admin read-only!)
+    match /referralParticipants/{participantId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidParticipantId(participantId)
+        && isValidReferralParticipant(incoming(), participantId)
+        && incoming().status == 'pending'
+        && incoming().rejectionReason == ''
+        && incoming().referralCode == ''
+        && incoming().verifiedReferralCount == 0
+        && incoming().reviewedAtMs == 0
+        && incoming().submittedAt == request.time
+        && referralCampaignIsOpen()
+        && !exists(/databases/$(database)/documents/usedMobileHashes/$(incoming().mobileHash))
+        && getAfter(/databases/$(database)/documents/usedMobileHashes/$(incoming().mobileHash)).data.participantId == participantId
+        && !exists(/databases/$(database)/documents/usedDeviceHashes/$(incoming().deviceIdHash))
+        && getAfter(/databases/$(database)/documents/usedDeviceHashes/$(incoming().deviceIdHash)).data.participantId == participantId
+        && !exists(/databases/$(database)/documents/referralStatuses/$(incoming().lookupToken))
+        && getAfter(/databases/$(database)/documents/referralStatuses/$(incoming().lookupToken)).data.id == participantId;
+      allow update: if isAdmin()
+        && isValidParticipantId(participantId)
+        && isValidReferralParticipant(incoming(), participantId)
+        && incoming().id == existing().id
+        && incoming().fullName == existing().fullName
+        && incoming().mobileNumber == existing().mobileNumber
+        && incoming().mobileHash == existing().mobileHash
+        && incoming().fullAddress == existing().fullAddress
+        && incoming().district == existing().district
+        && incoming().thana == existing().thana
+        && incoming().deviceIdHash == existing().deviceIdHash
+        && incoming().referredByCode == existing().referredByCode
+        && incoming().lookupToken == existing().lookupToken
+        && incoming().submittedAt == existing().submittedAt
+        && incoming().submittedAtMs == existing().submittedAtMs
+        && (
+          // Admin approves pending participant and issues unique referral code
+          (
+            existing().status == 'pending'
+            && incoming().status == 'approved'
+            && isValidReferralCode(incoming().referralCode)
+            && incoming().reviewedAtMs > 0
+            && incoming().verifiedReferralCount == 0
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'referralCode', 'rejectionReason', 'reviewedAtMs', 'updatedAt'
+            ])
+          )
+          // Admin rejects pending participant
+          || (
+            existing().status == 'pending'
+            && incoming().status == 'rejected'
+            && incoming().referralCode == ''
+            && incoming().reviewedAtMs > 0
+            && incoming().verifiedReferralCount == 0
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'rejectionReason', 'reviewedAtMs', 'updatedAt'
+            ])
+          )
+          // Admin credits +1 verified referral when an invited participant is approved
+          || (
+            existing().status == 'approved'
+            && incoming().status == 'approved'
+            && incoming().referralCode == existing().referralCode
+            && incoming().reviewedAtMs == existing().reviewedAtMs
+            && incoming().verifiedReferralCount == existing().verifiedReferralCount + 1
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'verifiedReferralCount', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // 11. Public Unguessable Non-PII Status Tracker (CHK-...)
+    match /referralStatuses/{lookupToken} {
+      allow get: if isValidLookupToken(lookupToken);
+      allow list: if false;
+      allow create: if isValidLookupToken(lookupToken)
+        && isValidReferralStatus(incoming(), lookupToken)
+        && incoming().status == 'pending'
+        && incoming().referralCode == ''
+        && incoming().rejectionReason == ''
+        && incoming().verifiedReferralCount == 0
+        && incoming().reviewedAtMs == 0
+        && referralCampaignIsOpen()
+        && !exists(/databases/$(database)/documents/referralStatuses/$(lookupToken))
+        && !exists(/databases/$(database)/documents/referralParticipants/$(incoming().id))
+        && getAfter(/databases/$(database)/documents/referralParticipants/$(incoming().id)).data.lookupToken == lookupToken;
+      allow update: if isAdmin()
+        && isValidLookupToken(lookupToken)
+        && isValidReferralStatus(incoming(), lookupToken)
+        && incoming().id == existing().id
+        && incoming().lookupToken == existing().lookupToken
+        && incoming().displayName == existing().displayName
+        && incoming().district == existing().district
+        && incoming().thana == existing().thana
+        && incoming().targetReferrals == existing().targetReferrals
+        && incoming().submittedAtMs == existing().submittedAtMs
+        && (
+          (
+            existing().status == 'pending'
+            && incoming().status == 'approved'
+            && isValidReferralCode(incoming().referralCode)
+            && incoming().reviewedAtMs > 0
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'referralCode', 'rejectionReason', 'reviewedAtMs', 'updatedAt'
+            ])
+          )
+          || (
+            existing().status == 'pending'
+            && incoming().status == 'rejected'
+            && incoming().referralCode == ''
+            && incoming().reviewedAtMs > 0
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'rejectionReason', 'reviewedAtMs', 'updatedAt'
+            ])
+          )
+          || (
+            existing().status == 'approved'
+            && incoming().status == 'approved'
+            && incoming().referralCode == existing().referralCode
+            && incoming().verifiedReferralCount == existing().verifiedReferralCount + 1
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'verifiedReferralCount', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // 12. Immutable Duplicate Mobile Hash Registry (NO public read to block probing)
+    match /usedMobileHashes/{mobileHash} {
+      allow get: if isAdmin() && isValidSha256(mobileHash);
+      allow list: if false;
+      allow create: if isValidSha256(mobileHash)
+        && isValidUsedHashLock(incoming())
+        && referralCampaignIsOpen()
+        && !exists(/databases/$(database)/documents/usedMobileHashes/$(mobileHash))
+        && !exists(/databases/$(database)/documents/referralParticipants/$(incoming().participantId))
+        && getAfter(/databases/$(database)/documents/referralParticipants/$(incoming().participantId)).data.mobileHash == mobileHash;
+      allow update, delete: if false;
+    }
+
+    // 13. Immutable Duplicate Device Hash Registry (NO public read to block probing)
+    match /usedDeviceHashes/{deviceIdHash} {
+      allow get: if isAdmin() && isValidSha256(deviceIdHash);
+      allow list: if false;
+      allow create: if isValidSha256(deviceIdHash)
+        && isValidUsedHashLock(incoming())
+        && referralCampaignIsOpen()
+        && !exists(/databases/$(database)/documents/usedDeviceHashes/$(deviceIdHash))
+        && !exists(/databases/$(database)/documents/referralParticipants/$(incoming().participantId))
+        && getAfter(/databases/$(database)/documents/referralParticipants/$(incoming().participantId)).data.deviceIdHash == deviceIdHash;
+      allow update, delete: if false;
+    }
+
+    // 14. Public Non-PII Referral Code Registry (created strictly by Admin approval)
+    match /referralCodes/{referralCode} {
+      allow get: if isValidReferralCode(referralCode);
+      allow list: if false;
+      allow create: if isAdmin()
+        && isValidReferralCode(referralCode)
+        && isValidReferralCodeDoc(incoming(), referralCode)
+        && incoming().verifiedReferralCount == 0
+        && incoming().active == true
+        && incoming().createdAt == request.time
+        && !exists(/databases/$(database)/documents/referralCodes/$(referralCode));
+      allow update: if isAdmin()
+        && isValidReferralCode(referralCode)
+        && isValidReferralCodeDoc(incoming(), referralCode)
+        && incoming().referralCode == existing().referralCode
+        && incoming().participantId == existing().participantId
+        && incoming().referrerName == existing().referrerName
+        && incoming().createdAt == existing().createdAt
+        && incoming().verifiedReferralCount == existing().verifiedReferralCount + 1
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'verifiedReferralCount', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // 15. Private Admin-Only Verified Invitees Subcollection (no unbounded arrays)
+    match /referralInvitees/{referrerCode}/items/{inviteeId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidReferralCode(referrerCode)
+        && isValidParticipantId(inviteeId)
+        && isValidReferralInvitee(incoming(), inviteeId)
+        && !exists(/databases/$(database)/documents/referralInvitees/$(referrerCode)/items/$(inviteeId));
+      allow update, delete: if false;
+    }
+
+    // 16. Fixed 5 Annual Draw Sessions (Strict Allowlist — No 6th Session Possible)
+    match /annualDrawSessions/{sessionId} {
+      allow get: if isValidDrawSessionId(sessionId);
+      allow list: if false;
+      allow create, update: if isAdmin()
+        && isValidDrawSessionId(sessionId)
+        && isValidAnnualDrawSession(incoming(), sessionId);
+      allow delete: if false;
+    }
   }
 }

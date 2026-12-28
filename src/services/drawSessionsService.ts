@@ -1,4 +1,19 @@
-import { auth } from '../lib/firebase';
+import {
+  doc,
+  getDoc,
+  onSnapshot,
+  serverTimestamp,
+  setDoc,
+  Timestamp,
+  type Unsubscribe,
+} from 'firebase/firestore';
+import {
+  AUTHORIZED_ADMIN_EMAIL,
+  auth,
+  db,
+  handleFirestoreError,
+  OperationType,
+} from '../lib/firebase';
 
 export type DrawSessionId =
   | 'eid_ul_fitr'
@@ -26,14 +41,59 @@ export interface AnnualDrawSessionsPayload {
 
 const LIVE_WINDOW_MS = 24 * 60 * 60 * 1000; // 24-hour active draw window on the scheduled date
 
+const FIXED_SESSION_DEFS: ReadonlyArray<{ id: DrawSessionId; order: number; name: string }> = [
+  { id: 'eid_ul_fitr', order: 1, name: 'Eid-ul-Fitr Special Draw' },
+  { id: 'eid_ul_adha', order: 2, name: 'Eid-ul-Adha Special Draw' },
+  { id: 'pohela_boishakh', order: 3, name: 'Pohela Boishakh Special Draw' },
+  { id: 'victory_day', order: 4, name: 'Victory Day Special Draw' },
+  { id: 'year_end_mega', order: 5, name: 'Year-End Mega Draw' },
+];
+
 export function createInitialDrawSessions(): AnnualDrawSession[] {
-  return [
-    { id: 'eid_ul_fitr', order: 1, name: 'Eid-ul-Fitr Special Draw', drawAtMs: null, updatedAt: null },
-    { id: 'eid_ul_adha', order: 2, name: 'Eid-ul-Adha Special Draw', drawAtMs: null, updatedAt: null },
-    { id: 'pohela_boishakh', order: 3, name: 'Pohela Boishakh Special Draw', drawAtMs: null, updatedAt: null },
-    { id: 'victory_day', order: 4, name: 'Victory Day Special Draw', drawAtMs: null, updatedAt: null },
-    { id: 'year_end_mega', order: 5, name: 'Year-End Mega Draw', drawAtMs: null, updatedAt: null },
-  ];
+  return FIXED_SESSION_DEFS.map((def) => ({
+    id: def.id,
+    order: def.order,
+    name: def.name,
+    drawAtMs: null,
+    updatedAt: null,
+  }));
+}
+
+function parseSessionDoc(
+  def: { id: DrawSessionId; order: number; name: string },
+  data: Record<string, unknown> | undefined,
+): AnnualDrawSession {
+  if (!data) {
+    return { id: def.id, order: def.order, name: def.name, drawAtMs: null, updatedAt: null };
+  }
+  const drawAtMs =
+    typeof data.drawAtMs === 'number' && Number.isFinite(data.drawAtMs) && data.drawAtMs > 0
+      ? data.drawAtMs
+      : null;
+  const updatedAt =
+    data.updatedAt instanceof Timestamp
+      ? data.updatedAt.toMillis()
+      : typeof data.updatedAt === 'number'
+        ? data.updatedAt
+        : null;
+  return {
+    id: def.id,
+    order: def.order,
+    name: def.name,
+    drawAtMs,
+    updatedAt,
+  };
+}
+
+function buildPayload(sessions: AnnualDrawSession[]): AnnualDrawSessionsPayload {
+  const nowMs = Date.now();
+  const latestUpdate = sessions.reduce((max, s) => Math.max(max, s.updatedAt ?? 0), 0);
+  return {
+    maxSessions: 5,
+    sessions: [...sessions].sort((a, b) => a.order - b.order),
+    serverNowMs: nowMs,
+    updatedAt: latestUpdate || nowMs,
+  };
 }
 
 export function getDrawSessionStatus(drawAtMs: number | null, nowMs: number): DrawSessionStatus {
@@ -80,68 +140,54 @@ export function msToDateTimeLocalInput(ms: number | null): string {
 }
 
 export async function fetchAnnualDrawSessions(): Promise<AnnualDrawSessionsPayload> {
-  const res = await fetch('/api/draw-sessions', { cache: 'no-store' });
-  if (!res.ok) {
-    throw new Error('Unable to load annual draw sessions.');
-  }
-  return (await res.json()) as AnnualDrawSessionsPayload;
+  const snaps = await Promise.all(
+    FIXED_SESSION_DEFS.map((def) => getDoc(doc(db, 'annualDrawSessions', def.id))),
+  );
+  const sessions = FIXED_SESSION_DEFS.map((def, i) =>
+    parseSessionDoc(def, snaps[i].exists() ? (snaps[i].data() as Record<string, unknown>) : undefined),
+  );
+  return buildPayload(sessions);
 }
 
 export function subscribeAnnualDrawSessions(
   onUpdate: (payload: AnnualDrawSessionsPayload) => void,
   onError?: (err: unknown) => void,
 ): () => void {
-  let closed = false;
-  let source: EventSource | null = null;
-  let retryTimer: number | null = null;
+  const state = new Map<DrawSessionId, AnnualDrawSession>();
+  for (const def of FIXED_SESSION_DEFS) {
+    state.set(def.id, {
+      id: def.id,
+      order: def.order,
+      name: def.name,
+      drawAtMs: null,
+      updatedAt: null,
+    });
+  }
 
-  const fetchInitial = async () => {
-    try {
-      const data = await fetchAnnualDrawSessions();
-      if (!closed) onUpdate(data);
-    } catch (error) {
-      if (!closed) onError?.(error);
-    }
-  };
-
-  const connect = () => {
-    if (closed || typeof EventSource === 'undefined') return;
-    try {
-      source = new EventSource('/api/draw-sessions/stream');
-      source.onmessage = (event) => {
-        if (closed) return;
-        try {
-          const parsed = JSON.parse(event.data) as AnnualDrawSessionsPayload;
-          if (Array.isArray(parsed.sessions) && parsed.sessions.length === 5) {
-            onUpdate(parsed);
-          }
-        } catch {
-          // Ignore keepalive frames
-        }
-      };
-      source.onerror = () => {
-        source?.close();
-        source = null;
-        if (!closed && retryTimer === null) {
-          retryTimer = window.setTimeout(() => {
-            retryTimer = null;
-            void fetchInitial();
-            connect();
-          }, 4000);
-        }
-      };
-    } catch (error) {
-      onError?.(error);
-    }
-  };
-
-  void fetchInitial();
-  connect();
+  const unsubs: Unsubscribe[] = FIXED_SESSION_DEFS.map((def) =>
+    onSnapshot(
+      doc(db, 'annualDrawSessions', def.id),
+      (snapshot) => {
+        state.set(
+          def.id,
+          parseSessionDoc(
+            def,
+            snapshot.exists() ? (snapshot.data() as Record<string, unknown>) : undefined,
+          ),
+        );
+        onUpdate(buildPayload(Array.from(state.values())));
+      },
+      (error) => {
+        console.error(`Failed to subscribe to annualDrawSessions/${def.id}:`, error);
+        onError?.(error);
+      },
+    ),
+  );
 
   return () => {
-    closed = true;
-    source?.close();
-    if (retryTimer !== null) window.clearTimeout(retryTimer);
+    for (const unsub of unsubs) {
+      unsub();
+    }
   };
 }
 
@@ -150,23 +196,37 @@ export async function updateDrawSessionDate(
   drawAtMs: number | null,
 ): Promise<AnnualDrawSessionsPayload> {
   const currentUser = auth.currentUser;
-  if (!currentUser) {
-    throw new Error('Unauthorized: Please sign in as the administrator.');
+  if (
+    !currentUser ||
+    currentUser.emailVerified !== true ||
+    currentUser.email?.toLowerCase() !== AUTHORIZED_ADMIN_EMAIL.toLowerCase()
+  ) {
+    throw new Error('Unauthorized: Please sign in as the authorized administrator.');
   }
-  const idToken = await currentUser.getIdToken();
-  const res = await fetch(`/api/draw-sessions/${encodeURIComponent(sessionId)}`, {
-    method: 'PUT',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${idToken}`,
-    },
-    body: JSON.stringify({ drawAtMs }),
-  });
-  const body = (await res.json().catch(() => ({}))) as {
-    error?: string;
-  } & Partial<AnnualDrawSessionsPayload>;
-  if (!res.ok || !Array.isArray(body.sessions)) {
-    throw new Error(body.error || 'Could not update draw session date.');
+
+  const def = FIXED_SESSION_DEFS.find((d) => d.id === sessionId);
+  if (!def) {
+    throw new Error('Invalid draw session ID.');
   }
-  return body as AnnualDrawSessionsPayload;
+
+  const sanitizedMs =
+    drawAtMs === null
+      ? null
+      : typeof drawAtMs === 'number' && Number.isFinite(drawAtMs) && drawAtMs > 0
+        ? Math.floor(drawAtMs)
+        : null;
+
+  try {
+    await setDoc(doc(db, 'annualDrawSessions', def.id), {
+      id: def.id,
+      order: def.order,
+      name: def.name,
+      drawAtMs: sanitizedMs,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `annualDrawSessions/${def.id}`);
+  }
+
+  return fetchAnnualDrawSessions();
 }

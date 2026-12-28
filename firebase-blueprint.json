@@ -310,6 +310,203 @@
         "drawnAtMs",
         "createdAt"
       ]
+    },
+    "ReferralWinnerEntry": {
+      "title": "ReferralWinnerEntry",
+      "description": "Public masked winner entry inside the locked 5-winner draw result.",
+      "type": "object",
+      "properties": {
+        "rank": { "type": "integer" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "district": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "referralCode": { "type": "string", "pattern": "^REF-[A-Z0-9]{6,12}$" },
+        "prizeId": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "prizeLabel": { "type": "string", "minLength": 3, "maxLength": 100 }
+      },
+      "required": ["rank", "displayName", "district", "referralCode", "prizeId", "prizeLabel"]
+    },
+    "ReferralCampaign": {
+      "title": "ReferralCampaign",
+      "description": "Public singleton non-PII summary for the free 100-referral, 5-winner Android smartphone Lucky Draw.",
+      "type": "object",
+      "properties": {
+        "targetParticipants": { "type": "integer" },
+        "winnersCount": { "type": "integer" },
+        "verifiedParticipantsCount": { "type": "integer" },
+        "totalEligibleReferrals": { "type": "integer" },
+        "pendingCount": { "type": "integer" },
+        "campaignClosed": { "type": "boolean" },
+        "drawCompleted": { "type": "boolean" },
+        "lastPendingParticipantId": { "type": "string", "maxLength": 32 },
+        "drawResult": {
+          "type": ["object", "null"],
+          "properties": {
+            "drawId": { "type": "string", "minLength": 8, "maxLength": 64 },
+            "drawnAtMs": { "type": "integer" },
+            "totalEligibleParticipants": { "type": "integer" },
+            "randomSeedHash": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+            "winners": {
+              "type": "array",
+              "items": { "$ref": "#/entities/ReferralWinnerEntry" }
+            }
+          }
+        },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "targetParticipants",
+        "winnersCount",
+        "verifiedParticipantsCount",
+        "totalEligibleReferrals",
+        "pendingCount",
+        "campaignClosed",
+        "drawCompleted",
+        "lastPendingParticipantId",
+        "drawResult",
+        "updatedAt"
+      ]
+    },
+    "ReferralParticipant": {
+      "title": "ReferralParticipant",
+      "description": "Strictly private PII record for a free Lucky Draw participant. Readable solely by the authorized Admin.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^PAR-[A-F0-9]{16}$" },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "mobileNumber": { "type": "string", "pattern": "^[0-9]{10,15}$" },
+        "mobileHash": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "fullAddress": { "type": "string", "minLength": 6, "maxLength": 400 },
+        "district": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "thana": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "deviceIdHash": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "referredByCode": { "type": "string", "maxLength": 16 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "rejectionReason": { "type": "string", "maxLength": 200 },
+        "referralCode": { "type": "string", "maxLength": 16 },
+        "lookupToken": { "type": "string", "pattern": "^CHK-[A-F0-9]{24}$" },
+        "verifiedReferralCount": { "type": "integer" },
+        "submittedAt": { "type": "string", "format": "date-time" },
+        "submittedAtMs": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "reviewedAtMs": { "type": "integer" }
+      },
+      "required": [
+        "id",
+        "fullName",
+        "mobileNumber",
+        "mobileHash",
+        "fullAddress",
+        "district",
+        "thana",
+        "deviceIdHash",
+        "referredByCode",
+        "status",
+        "rejectionReason",
+        "referralCode",
+        "lookupToken",
+        "verifiedReferralCount",
+        "submittedAt",
+        "submittedAtMs",
+        "updatedAt",
+        "reviewedAtMs"
+      ]
+    },
+    "ReferralStatus": {
+      "title": "ReferralStatus",
+      "description": "Public unguessable non-PII status tracker keyed by CHK-... lookup token.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^PAR-[A-F0-9]{16}$" },
+        "lookupToken": { "type": "string", "pattern": "^CHK-[A-F0-9]{24}$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "district": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "thana": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "rejectionReason": { "type": "string", "maxLength": 200 },
+        "referralCode": { "type": "string", "maxLength": 16 },
+        "verifiedReferralCount": { "type": "integer" },
+        "targetReferrals": { "type": "integer" },
+        "submittedAtMs": { "type": "integer" },
+        "reviewedAtMs": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "lookupToken",
+        "displayName",
+        "district",
+        "thana",
+        "status",
+        "rejectionReason",
+        "referralCode",
+        "verifiedReferralCount",
+        "targetReferrals",
+        "submittedAtMs",
+        "reviewedAtMs",
+        "updatedAt"
+      ]
+    },
+    "UsedHashLock": {
+      "title": "UsedHashLock",
+      "description": "Immutable SHA-256 uniqueness lock preventing duplicate mobile numbers or duplicate devices.",
+      "type": "object",
+      "properties": {
+        "participantId": { "type": "string", "pattern": "^PAR-[A-F0-9]{16}$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["participantId", "createdAt"]
+    },
+    "ReferralCode": {
+      "title": "ReferralCode",
+      "description": "Public non-PII referral code validator issued strictly after Admin approval.",
+      "type": "object",
+      "properties": {
+        "referralCode": { "type": "string", "pattern": "^REF-[A-Z0-9]{6,12}$" },
+        "participantId": { "type": "string", "pattern": "^PAR-[A-F0-9]{16}$" },
+        "referrerName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "verifiedReferralCount": { "type": "integer" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "referralCode",
+        "participantId",
+        "referrerName",
+        "verifiedReferralCount",
+        "active",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ReferralInvitee": {
+      "title": "ReferralInvitee",
+      "description": "Private admin-only verified invitee entry stored in a subcollection per referrer code.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^PAR-[A-F0-9]{16}$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "district": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "approvedAtMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "displayName", "district", "approvedAtMs", "createdAt"]
+    },
+    "AnnualDrawSession": {
+      "title": "AnnualDrawSession",
+      "description": "One of the 5 fixed annual Lucky Draw sessions with admin-controlled schedule timestamp.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "enum": ["eid_ul_fitr", "eid_ul_adha", "pohela_boishakh", "victory_day", "year_end_mega"]
+        },
+        "order": { "type": "integer" },
+        "name": { "type": "string", "minLength": 3, "maxLength": 80 },
+        "drawAtMs": { "type": ["integer", "null"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "order", "name", "drawAtMs", "updatedAt"]
     }
   },
   "firestore": {
@@ -340,6 +537,38 @@
     "/drawHistory/{drawId}": {
       "schema": { "$ref": "#/entities/DrawRecord" },
       "description": "Immutable public draw result and transparency log."
+    },
+    "/referralCampaign/{campaignId}": {
+      "schema": { "$ref": "#/entities/ReferralCampaign" },
+      "description": "Singleton public non-PII summary for the free referral Lucky Draw at /referralCampaign/current."
+    },
+    "/referralParticipants/{participantId}": {
+      "schema": { "$ref": "#/entities/ReferralParticipant" },
+      "description": "Strictly private free Lucky Draw participant records readable solely by the Admin."
+    },
+    "/referralStatuses/{lookupToken}": {
+      "schema": { "$ref": "#/entities/ReferralStatus" },
+      "description": "Public unguessable non-PII tracking documents keyed by CHK-... tokens."
+    },
+    "/usedMobileHashes/{mobileHash}": {
+      "schema": { "$ref": "#/entities/UsedHashLock" },
+      "description": "Immutable SHA-256 uniqueness lock blocking duplicate mobile numbers."
+    },
+    "/usedDeviceHashes/{deviceIdHash}": {
+      "schema": { "$ref": "#/entities/UsedHashLock" },
+      "description": "Immutable SHA-256 uniqueness lock blocking duplicate devices."
+    },
+    "/referralCodes/{referralCode}": {
+      "schema": { "$ref": "#/entities/ReferralCode" },
+      "description": "Public non-PII referral code lookup created strictly upon Admin approval."
+    },
+    "/referralInvitees/{referrerCode}/items/{inviteeId}": {
+      "schema": { "$ref": "#/entities/ReferralInvitee" },
+      "description": "Private admin-only subcollection of verified invitees per referral code."
+    },
+    "/annualDrawSessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/AnnualDrawSession" },
+      "description": "Fixed allowlist of 5 annual Lucky Draw sessions with admin-controlled draw dates."
     }
   }
 }
