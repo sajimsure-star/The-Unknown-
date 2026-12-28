@@ -7,6 +7,7 @@ import { ShareWebsiteButton } from './components/ShareWebsite';
 import { ContentProtection } from './components/ContentProtection';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LuckyDrawSection } from './components/LuckyDrawSection';
+import { MonetagDirectLinkCard } from './components/MonetagDirectLinkCard';
 import { AdminDashboardModal } from './components/AdminDashboardModal';
 import { testConnection } from './lib/firebase';
 import { subscribeAdminSignInVisible } from './lib/adminSwitchClient';
@@ -332,6 +333,9 @@ export default function App() {
         <ErrorBoundary fallbackTitle="Lucky Mobile Draw Unavailable">
           <LuckyDrawSection />
         </ErrorBoundary>
+
+        {/* Monetag Direct Link (single click-to-open placement) */}
+        <MonetagDirectLinkCard />
 
         {/* Dedicated Responsive Adsterra Integration Section */}
         <AdsterraSection />
