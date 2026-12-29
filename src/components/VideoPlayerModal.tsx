@@ -15,8 +15,6 @@ import {
   getYouTubePlayerErrorMessage,
   parseYouTubeUrl,
 } from '../utils/youtube';
-import { VAST_AD_URL } from '../utils/vast';
-import { VastPreRollPlayer } from './VastPreRollPlayer';
 
 interface VideoPlayerModalProps {
   door: HauntedDoor;
@@ -93,11 +91,6 @@ export function VideoPlayerModal({ door, onClose }: VideoPlayerModalProps) {
   const [youtubeUnavailableReason, setYoutubeUnavailableReason] = useState<string | null>(null);
   const [youtubeChecking, setYoutubeChecking] = useState(false);
   const [youtubeRetryKey, setYoutubeRetryKey] = useState(0);
-  const [preRollDone, setPreRollDone] = useState(false);
-
-  const handlePreRollComplete = useCallback(() => {
-    setPreRollDone(true);
-  }, []);
 
   // Automatically detect YouTube watch / youtu.be / Shorts / live / embed URLs
   // so they are NEVER accidentally passed to an HTML5 <video> element as an MP4.
@@ -239,11 +232,11 @@ export function VideoPlayerModal({ door, onClose }: VideoPlayerModalProps) {
     document.addEventListener('mozfullscreenchange', handleFullscreenChange);
     document.addEventListener('MSFullscreenChange', handleFullscreenChange);
 
-    if (video && preRollDone) {
+    if (video) {
       video.addEventListener('webkitbeginfullscreen', handleWebKitBeginFullscreen);
       video.addEventListener('webkitendfullscreen', handleWebKitEndFullscreen);
 
-      // Ensure HTML5 video starts unmuted with full volume right after pre-roll finishes or fails
+      // Ensure HTML5 video starts unmuted with full volume right when the door opens
       video.muted = false;
       video.volume = 1;
       const playPromise = video.play();
@@ -273,7 +266,7 @@ export function VideoPlayerModal({ door, onClose }: VideoPlayerModalProps) {
       }
       void exitAnyFullscreen();
     };
-  }, [exitAnyFullscreen, onClose, preRollDone]);
+  }, [exitAnyFullscreen, onClose]);
 
   const handleToggleFullscreen = async () => {
     const video = videoRef.current as WebKitVideoElement | null;
@@ -484,9 +477,7 @@ export function VideoPlayerModal({ door, onClose }: VideoPlayerModalProps) {
 
       {/* Fullscreen Embedded Video Stage (supports portrait & landscape rotation) */}
       <div className="relative flex flex-1 items-center justify-center overflow-hidden bg-black">
-        {!preRollDone ? (
-          <VastPreRollPlayer vastUrl={VAST_AD_URL} onComplete={handlePreRollComplete} />
-        ) : isHtml5Video && !useFallbackEmbed ? (
+        {isHtml5Video && !useFallbackEmbed ? (
           <>
             <video
               ref={videoRef}

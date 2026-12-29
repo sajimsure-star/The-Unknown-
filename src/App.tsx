@@ -9,9 +9,6 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { LuckyDrawSection } from './components/LuckyDrawSection';
 import { MonetagDirectLinkCard } from './components/MonetagDirectLinkCard';
 import { MonetagReferralSection } from './components/MonetagReferralSection';
-import { HilltopAdsBanner } from './components/HilltopAdsBanner';
-import { BannerAd7797945 } from './components/BannerAd7797945';
-import { BannerAd7798037 } from './components/BannerAd7798037';
 import { AdminDashboardModal } from './components/AdminDashboardModal';
 import { testConnection } from './lib/firebase';
 import { subscribeAdminSignInVisible } from './lib/adminSwitchClient';
@@ -341,20 +338,11 @@ export default function App() {
         {/* Monetag Direct Link (single click-to-open placement) */}
         <MonetagDirectLinkCard />
 
-        {/* HilltopAds Banner Ad (Zone 7797917 — single responsive placement) */}
-        <HilltopAdsBanner />
-
         {/* Dedicated Responsive Adsterra Integration Section */}
         <AdsterraSection />
 
-        {/* Banner Ad (Zone 7797945 — single responsive placement) */}
-        <BannerAd7797945 />
-
         {/* Monetag Referral Program Link Section */}
         <MonetagReferralSection />
-
-        {/* Separate Ad Zone (Zone 7798037 — single responsive placement) */}
-        <BannerAd7798037 />
       </main>
 
       {/* Quiet Footer */}
