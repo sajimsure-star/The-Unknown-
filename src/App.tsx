@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Lock, LogIn, Volume2, VolumeX } from 'lucide-react';
+import { Lock, LogIn, ShoppingBag, Volume2, VolumeX } from 'lucide-react';
 import { HauntedDoorCard } from './components/HauntedDoorCard';
 import { VideoPlayerModal } from './components/VideoPlayerModal';
 import { AdsterraSection, SponsoredLinkCard } from './components/AdsterraAds';
@@ -10,6 +10,7 @@ import { LuckyDrawSection } from './components/LuckyDrawSection';
 import { MonetagDirectLinkCard } from './components/MonetagDirectLinkCard';
 import { MonetagReferralSection } from './components/MonetagReferralSection';
 import { AdminDashboardModal } from './components/AdminDashboardModal';
+import { ShopPage } from './components/ShopPage';
 import { testConnection } from './lib/firebase';
 import { subscribeAdminSignInVisible } from './lib/adminSwitchClient';
 import { CORRIDOR_BACKDROP, HAUNTED_DOORS, type HauntedDoor } from './data/doors';
@@ -43,6 +44,14 @@ export default function App() {
       params.get('admin') === '1'
     );
   });
+  const [activeView, setActiveView] = useState<'home' | 'shop'>(() => {
+    if (typeof window === 'undefined') return 'home';
+    const params = new URLSearchParams(window.location.search);
+    const normalizedPath = window.location.pathname.replace(/\/+$/, '');
+    return normalizedPath === '/shop' || window.location.hash === '#shop' || params.get('page') === 'shop'
+      ? 'shop'
+      : 'home';
+  });
 
   // Boot Firestore connectivity check, subscribe to backend email-controlled Admin Sign-In switch,
   // and watch for private /admin, #admin, or ?admin=1 login routes
@@ -58,7 +67,7 @@ export default function App() {
       },
     );
 
-    const checkAdminRoute = () => {
+    const checkRoute = () => {
       const params = new URLSearchParams(window.location.search);
       const normalizedPath = window.location.pathname.replace(/\/+$/, '');
       setAdminOpen(
@@ -66,15 +75,53 @@ export default function App() {
           window.location.hash === '#admin' ||
           params.get('admin') === '1',
       );
+      setActiveView(
+        normalizedPath === '/shop' || window.location.hash === '#shop' || params.get('page') === 'shop'
+          ? 'shop'
+          : 'home',
+      );
     };
 
-    window.addEventListener('hashchange', checkAdminRoute);
-    window.addEventListener('popstate', checkAdminRoute);
+    window.addEventListener('hashchange', checkRoute);
+    window.addEventListener('popstate', checkRoute);
     return () => {
       unsubSwitch();
-      window.removeEventListener('hashchange', checkAdminRoute);
-      window.removeEventListener('popstate', checkAdminRoute);
+      window.removeEventListener('hashchange', checkRoute);
+      window.removeEventListener('popstate', checkRoute);
     };
+  }, []);
+
+  const handleOpenShop = useCallback(() => {
+    setActiveView('shop');
+    try {
+      const url = new URL(window.location.href);
+      url.hash = '#shop';
+      window.history.pushState({}, '', url.pathname + url.search + url.hash);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch {
+      // Ignore history errors
+    }
+  }, []);
+
+  const handleNavigateHome = useCallback((sectionHash?: string) => {
+    setActiveView('home');
+    try {
+      const url = new URL(window.location.href);
+      const normalizedPath = url.pathname.replace(/\/+$/, '');
+      if (normalizedPath === '/shop') url.pathname = '/';
+      if (url.searchParams.has('page')) url.searchParams.delete('page');
+      url.hash = sectionHash ? `#${sectionHash}` : '';
+      window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+    } catch {
+      // Ignore history errors
+    }
+    if (sectionHash) {
+      window.setTimeout(() => {
+        document.getElementById(sectionHash)?.scrollIntoView({ behavior: 'smooth' });
+      }, 60);
+    } else {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   }, []);
 
   const handleCloseAdmin = useCallback(() => {
@@ -235,32 +282,85 @@ export default function App() {
       </div>
 
       {/* Minimal Top Bar */}
-      <header className="relative z-20 mx-auto flex w-full max-w-[1440px] items-center justify-between gap-8 px-6 py-5 sm:px-10">
+      <header className="relative z-20 mx-auto flex w-full max-w-[1440px] items-center justify-between gap-4 sm:gap-8 px-4 sm:px-10 py-5">
         <a
           href="#doors"
-          className="blood-title font-[family-name:var(--font-display)] text-lg font-bold tracking-[0.2em] whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#e01b24]"
+          onClick={(e) => {
+            if (activeView === 'shop') {
+              e.preventDefault();
+              handleNavigateHome();
+            }
+          }}
+          className="blood-title font-[family-name:var(--font-display)] text-base sm:text-lg font-bold tracking-[0.2em] whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#e01b24]"
         >
           THE UNKNOWN
         </a>
 
         <nav aria-label="Primary" className="hidden md:flex items-center gap-7 text-sm font-medium tracking-[0.06em] text-[#b8aea8]">
-          <a href="#doors" className="hover:text-[#f2eae6] transition-colors whitespace-nowrap shrink-0">
+          <a
+            href="#doors"
+            onClick={(e) => {
+              if (activeView === 'shop') {
+                e.preventDefault();
+                handleNavigateHome('doors');
+              }
+            }}
+            className="hover:text-[#f2eae6] transition-colors whitespace-nowrap shrink-0"
+          >
             The Five Doors
           </a>
-          <a href="#lucky-draw" className="hover:text-[#f2eae6] transition-colors whitespace-nowrap shrink-0">
+          <a
+            href="#lucky-draw"
+            onClick={(e) => {
+              if (activeView === 'shop') {
+                e.preventDefault();
+                handleNavigateHome('lucky-draw');
+              }
+            }}
+            className="hover:text-[#f2eae6] transition-colors whitespace-nowrap shrink-0"
+          >
             Lucky Draw
           </a>
+          <button
+            type="button"
+            onClick={handleOpenShop}
+            aria-current={activeView === 'shop' ? 'page' : undefined}
+            className={`inline-flex items-center gap-1.5 font-semibold tracking-[0.12em] uppercase transition-colors whitespace-nowrap shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#e01b24] ${
+              activeView === 'shop'
+                ? 'text-[#ff5760] underline underline-offset-4'
+                : 'text-[#e8dcd7] hover:text-white'
+            }`}
+          >
+            <ShoppingBag className="h-4 w-4 text-[#e04850]" aria-hidden="true" />
+            <span>SHOP</span>
+          </button>
         </nav>
 
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          {/* Mobile SHOP button */}
+          <button
+            type="button"
+            onClick={handleOpenShop}
+            aria-current={activeView === 'shop' ? 'page' : undefined}
+            className={`md:hidden inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap shrink-0 border px-3 py-2 font-[family-name:var(--font-display)] text-xs font-bold tracking-[0.12em] transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#e01b24] ${
+              activeView === 'shop'
+                ? 'border-[#e01b24] bg-[#7f1119] text-white'
+                : 'border-[#5a1c22] bg-[#16070a]/90 text-[#f5e7e5] hover:border-[#e01b24]'
+            }`}
+          >
+            <ShoppingBag className="h-3.5 w-3.5 text-[#e04850]" aria-hidden="true" />
+            <span>SHOP</span>
+          </button>
+
           {adminSwitchStatus === 'visible' && (
             <button
               type="button"
               onClick={() => setAdminOpen(true)}
-              className="inline-flex min-h-[40px] items-center gap-2 whitespace-nowrap shrink-0 border border-[#731820] bg-[#1e070a]/90 px-4 py-2 font-[family-name:var(--font-display)] text-xs font-semibold tracking-[0.14em] text-[#f5e7e5] transition-colors hover:border-[#e01b24] hover:bg-[#2f0a0e] hover:text-white cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#e01b24]"
+              aria-label="Admin Sign In"
+              className="inline-flex min-h-[40px] items-center gap-2 whitespace-nowrap shrink-0 border border-[#731820] bg-[#1e070a]/90 px-3 sm:px-4 py-2 font-[family-name:var(--font-display)] text-xs font-semibold tracking-[0.14em] text-[#f5e7e5] transition-colors hover:border-[#e01b24] hover:bg-[#2f0a0e] hover:text-white cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#e01b24]"
             >
               <LogIn className="h-4 w-4 text-[#e04850]" aria-hidden="true" />
-              <span>Admin Sign In</span>
+              <span className="hidden sm:inline">Admin Sign In</span>
             </button>
           )}
 
@@ -268,19 +368,25 @@ export default function App() {
             type="button"
             onClick={handleToggleSound}
             aria-pressed={soundEnabled}
-            className="inline-flex min-h-[40px] items-center gap-2 whitespace-nowrap shrink-0 border border-[#3e161a] bg-[#0e0607]/85 px-4 py-2 font-[family-name:var(--font-display)] text-xs font-semibold tracking-[0.14em] text-[#dfd5d1] transition-colors hover:border-[#9e141c] hover:text-white cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#e01b24]"
+            aria-label={soundEnabled ? 'Sound On' : 'Sound Off'}
+            className="inline-flex min-h-[40px] items-center gap-2 whitespace-nowrap shrink-0 border border-[#3e161a] bg-[#0e0607]/85 px-3 sm:px-4 py-2 font-[family-name:var(--font-display)] text-xs font-semibold tracking-[0.14em] text-[#dfd5d1] transition-colors hover:border-[#9e141c] hover:text-white cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#e01b24]"
           >
             {soundEnabled ? (
               <Volume2 className="h-4 w-4 text-[#e01b24]" aria-hidden="true" />
             ) : (
               <VolumeX className="h-4 w-4 text-[#9e9390]" aria-hidden="true" />
             )}
-            <span>{soundEnabled ? 'Sound On' : 'Sound Off'}</span>
+            <span className="hidden sm:inline">{soundEnabled ? 'Sound On' : 'Sound Off'}</span>
           </button>
         </div>
       </header>
 
-      {/* Main Haunted Hallway */}
+      {/* Dedicated SHOP Page or Main Haunted Hallway */}
+      {activeView === 'shop' ? (
+        <ErrorBoundary fallbackTitle="Shop Unavailable">
+          <ShopPage onBackHome={() => handleNavigateHome()} />
+        </ErrorBoundary>
+      ) : (
       <main className="relative z-10 mx-auto flex w-full max-w-[1440px] flex-1 flex-col justify-center px-5 pb-16 pt-4 sm:px-8 lg:px-10">
         {/* Hero Masthead */}
         <section className="mx-auto mb-10 max-w-2xl text-center sm:mb-14">
@@ -344,6 +450,7 @@ export default function App() {
         {/* Monetag Referral Program Link Section */}
         <MonetagReferralSection />
       </main>
+      )}
 
       {/* Quiet Footer */}
       <footer className="relative z-10 mx-auto flex w-full max-w-[1440px] flex-col items-center justify-between gap-4 border-t border-[#291013]/60 px-6 py-6 text-center text-sm tracking-[0.06em] text-[#8d827e] sm:flex-row sm:text-left">

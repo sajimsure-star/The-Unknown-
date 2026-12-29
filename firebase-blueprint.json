@@ -507,6 +507,51 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "order", "name", "drawAtMs", "updatedAt"]
+    },
+    "ShopProduct": {
+      "title": "ShopProduct",
+      "description": "Curated marketplace product listing from AliExpress, Daraz, or Amazon managed strictly by the authorized Admin.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^PRD-[A-F0-9]{12}$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "description": { "type": "string", "maxLength": 600 },
+        "marketplace": { "type": "string", "enum": ["aliexpress", "daraz", "amazon"] },
+        "region": { "type": "string", "enum": ["bangladesh", "international", "both"] },
+        "category": { "type": "string", "minLength": 2, "maxLength": 50 },
+        "productUrl": { "type": "string", "minLength": 10, "maxLength": 1000, "pattern": "^https://[^\\s]+$" },
+        "affiliateUrl": { "type": "string", "maxLength": 1000 },
+        "imageUrl": { "type": "string", "maxLength": 1000 },
+        "priceAmount": { "type": ["number", "null"] },
+        "originalPriceAmount": { "type": ["number", "null"] },
+        "currency": { "type": "string", "enum": ["BDT", "USD", "EUR", "GBP"] },
+        "rating": { "type": ["number", "null"] },
+        "reviewCount": { "type": ["integer", "null"] },
+        "featured": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["active", "draft", "unavailable"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "title",
+        "description",
+        "marketplace",
+        "region",
+        "category",
+        "productUrl",
+        "affiliateUrl",
+        "imageUrl",
+        "priceAmount",
+        "originalPriceAmount",
+        "currency",
+        "rating",
+        "reviewCount",
+        "featured",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -569,6 +614,10 @@
     "/annualDrawSessions/{sessionId}": {
       "schema": { "$ref": "#/entities/AnnualDrawSession" },
       "description": "Fixed allowlist of 5 annual Lucky Draw sessions with admin-controlled draw dates."
+    },
+    "/shopProducts/{productId}": {
+      "schema": { "$ref": "#/entities/ShopProduct" },
+      "description": "Curated AliExpress, Daraz, and Amazon product listings. Publicly readable only when status == active; managed solely by the authorized Admin."
     }
   }
 }

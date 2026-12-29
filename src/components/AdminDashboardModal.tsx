@@ -46,12 +46,13 @@ import {
   type ParticipantStatus,
 } from '../services/referralService';
 import { AdminDrawSessionsTab } from './AdminDrawSessionsTab';
+import { AdminShopManagerTab } from './AdminShopManagerTab';
 
 interface AdminDashboardModalProps {
   onClose: () => void;
 }
 
-type AdminTab = 'participants' | 'referrals' | 'sessions' | 'draw' | 'access';
+type AdminTab = 'participants' | 'referrals' | 'sessions' | 'draw' | 'shop' | 'access';
 type StatusFilter = 'all' | ParticipantStatus;
 
 function formatDateTime(ms: number | null): string {
@@ -481,6 +482,10 @@ export function AdminDashboardModal({ onClose }: AdminDashboardModalProps) {
                   label: '5-Winner Draw & Results',
                 },
                 {
+                  id: 'shop' as const,
+                  label: 'Shop Manager',
+                },
+                {
                   id: 'access' as const,
                   label: 'Admin Access Switch',
                 },
@@ -869,6 +874,14 @@ export function AdminDashboardModal({ onClose }: AdminDashboardModalProps) {
                     </div>
                   )}
                 </div>
+              )}
+
+              {/* SHOP MANAGER TAB (AliExpress, Daraz, Amazon) */}
+              {activeTab === 'shop' && (
+                <AdminShopManagerTab
+                  onSuccess={(msg) => setActionSuccess(msg)}
+                  onError={(msg) => setActionError(msg)}
+                />
               )}
 
               {/* ADMIN ACCESS SWITCH TAB (Preserved ON/OFF visibility switch) */}

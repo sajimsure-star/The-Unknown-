@@ -806,5 +806,71 @@ service cloud.firestore {
         && isValidAnnualDrawSession(incoming(), sessionId);
       allow delete: if false;
     }
+
+    // =========================================================================
+    // THE UNKNOWN SHOP — Curated Marketplace Catalog (AliExpress, Daraz, Amazon)
+    // =========================================================================
+
+    function isValidShopProductId(id) {
+      return id is string && id.size() == 16 && id.matches('^PRD-[A-F0-9]{12}$');
+    }
+
+    function isSafeHttpsUrl(val) {
+      return val is string && val.size() >= 10 && val.size() <= 1000 && val.matches('^https://[^\\s]+$');
+    }
+
+    function isValidOptionalHttpsUrl(val) {
+      return val is string && (val == '' || isSafeHttpsUrl(val));
+    }
+
+    function isValidShopProduct(data, productId) {
+      return data.keys().hasAll([
+          'id', 'title', 'description', 'marketplace', 'region', 'category',
+          'productUrl', 'affiliateUrl', 'imageUrl', 'priceAmount', 'originalPriceAmount',
+          'currency', 'rating', 'reviewCount', 'featured', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'title', 'description', 'marketplace', 'region', 'category',
+          'productUrl', 'affiliateUrl', 'imageUrl', 'priceAmount', 'originalPriceAmount',
+          'currency', 'rating', 'reviewCount', 'featured', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.id == productId
+        && isValidShopProductId(data.id)
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 140
+        && data.description is string && data.description.size() <= 600
+        && data.marketplace in ['aliexpress', 'daraz', 'amazon']
+        && data.region in ['bangladesh', 'international', 'both']
+        && data.category is string && data.category.size() >= 2 && data.category.size() <= 50
+        && isSafeHttpsUrl(data.productUrl)
+        && isValidOptionalHttpsUrl(data.affiliateUrl)
+        && isValidOptionalHttpsUrl(data.imageUrl)
+        && (data.priceAmount == null || ((data.priceAmount is int || data.priceAmount is float) && data.priceAmount >= 0 && data.priceAmount <= 10000000))
+        && (data.originalPriceAmount == null || ((data.originalPriceAmount is int || data.originalPriceAmount is float) && data.originalPriceAmount >= 0 && data.originalPriceAmount <= 10000000))
+        && data.currency in ['BDT', 'USD', 'EUR', 'GBP']
+        && (data.rating == null || ((data.rating is int || data.rating is float) && data.rating >= 0 && data.rating <= 5))
+        && (data.reviewCount == null || (data.reviewCount is int && data.reviewCount >= 0 && data.reviewCount <= 10000000))
+        && data.featured is bool
+        && data.status in ['active', 'draft', 'unavailable']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    // 17. Curated Shop Products (public read strictly when status == 'active'; admin-only writes)
+    match /shopProducts/{productId} {
+      allow get: if isValidShopProductId(productId)
+        && (resource.data.status == 'active' || isAdmin());
+      allow list: if isAdmin()
+        || (request.query.limit != null && request.query.limit <= 100 && resource.data.status == 'active');
+      allow create: if isAdmin()
+        && isValidShopProductId(productId)
+        && isValidShopProduct(incoming(), productId)
+        && incoming().createdAt == request.time;
+      allow update: if isAdmin()
+        && isValidShopProductId(productId)
+        && isValidShopProduct(incoming(), productId)
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidShopProductId(productId);
+    }
   }
 }
